@@ -1,0 +1,87 @@
+extends Node
+## Harnais de test automatique. Inactif en jeu normal.
+## Activé en ligne de commande :  godot --path . -- --test=<scenario>
+## Le scénario (tests/scenarios/<scenario>.gd) "joue" via des actions simulées,
+## prend des captures et vérifie l'état. Résultats : tests/output/<scenario>/
+
+var active := false
+var scenario_name := ""
+var out_dir := ""
+var _log: Array = []
+var _failures := 0
+var _errors_seen := 0
+
+func _enter_tree() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--test="):
+			scenario_name = arg.trim_prefix("--test=")
+			active = true
+
+func _ready() -> void:
+	if not active:
+		return
+	out_dir = ProjectSettings.globalize_path("res://tests/output/%s" % scenario_name)
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	# Empêche Godot d'importer les captures comme ressources du jeu.
+	var gi := ProjectSettings.globalize_path("res://tests/output/.gdignore")
+	if not FileAccess.file_exists(gi):
+		FileAccess.open(gi, FileAccess.WRITE).close()
+	var path := "res://tests/scenarios/%s.gd" % scenario_name
+	if not ResourceLoader.exists(path):
+		push_error("Scénario introuvable : " + path)
+		get_tree().quit(2)
+		return
+	var scenario = load(path).new()
+	_run.call_deferred(scenario)
+
+func _run(scenario) -> void:
+	await wait(5)  # laisse la scène s'initialiser
+	await scenario.run(self)
+	_finish()
+
+# --- API utilisée par les scénarios ---------------------------------------
+
+func wait(frames: int) -> void:
+	for i in frames:
+		await get_tree().physics_frame
+
+func hold(action: String, frames: int) -> void:
+	Input.action_press(action)
+	await wait(frames)
+	Input.action_release(action)
+
+func tap(action: String) -> void:
+	await hold(action, 2)
+
+func shot(label: String) -> void:
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	var file := "%s/%s.png" % [out_dir, label]
+	img.save_png(file)
+	log_line("capture : " + file)
+
+func player() -> Node:
+	return get_tree().get_first_node_in_group("player")
+
+func state() -> Dictionary:
+	var p := player()
+	return p.debug_state() if p else {}
+
+func check(cond: bool, msg: String) -> void:
+	if cond:
+		log_line("OK    " + msg)
+	else:
+		_failures += 1
+		log_line("ÉCHEC " + msg)
+
+func log_line(s: String) -> void:
+	_log.append(s)
+	print("[TEST] " + s)
+
+func _finish() -> void:
+	var report := {"scenario": scenario_name, "failures": _failures, "log": _log, "final_state": state()}
+	var f := FileAccess.open(out_dir + "/report.json", FileAccess.WRITE)
+	f.store_string(JSON.stringify(report, "  "))
+	f.close()
+	log_line("TERMINÉ : %d échec(s)" % _failures)
+	get_tree().quit(1 if _failures > 0 else 0)

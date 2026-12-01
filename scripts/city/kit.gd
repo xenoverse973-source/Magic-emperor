@@ -925,3 +925,207 @@ func gatehouse(pos: Vector3, rot_y: float, w: float, h: float, parent: Node3D = 
 	for xs in [-1, 1]:
 		banner(Vector3(xs * 4.0, h - 2.2, 3.6), 0.0, 5.0, LACQUER, n)
 	return n
+
+# --- Pavillon de thé octogonal (référence photo) ------------------------------------
+
+## Toit octogonal courbé : profil concave, coins relevés aux 8 arêtes.
+func roof_octagon(parent: Node3D, pos: Vector3, radius: float, height: float, color: Color, lift := 0.8) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segs := 48
+	var rings := 10
+	var pts := []
+	for r in rings + 1:
+		var rr := float(r) / rings
+		var ring := []
+		for sgi in segs:
+			var ang := TAU * sgi / segs
+			var local := fposmod(ang + PI / 8.0, PI / 4.0) - PI / 8.0
+			var rad := radius / cos(local) * rr
+			var corner := pow(absf(cos(local * 4.0)), 10.0)
+			var y := height * pow(1.0 - rr, 1.7) + lift * pow(rr, 5.0) * corner
+			ring.append(Vector3(cos(ang) * rad, y, sin(ang) * rad))
+		pts.append(ring)
+	for r in rings:
+		for sgi in segs:
+			var a: Vector3 = pts[r][sgi]
+			var b: Vector3 = pts[r][(sgi + 1) % segs]
+			var c: Vector3 = pts[r + 1][(sgi + 1) % segs]
+			var d: Vector3 = pts[r + 1][sgi]
+			_tri(st, a, b, c, Vector3.UP, color)
+			_tri(st, a, c, d, Vector3.UP, color)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 0.8
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = m
+	mi.position = pos
+	(parent if parent else root).add_child(mi)
+
+## Pavillon de thé : socle octogonal en pierre, 8 colonnes, garde-corps ouvragé,
+## double toit octogonal et épi doré. Entrée vers +Z local.
+func tea_pavilion(pos: Vector3, rot_y: float, r := 4.5, parent: Node3D = null) -> Node3D:
+	var n := node(parent, pos, rot_y)
+	var base_h := 1.0
+	cylinder(n, Vector3(0, base_h * 0.5, 0), r + 0.9, r + 1.1, base_h, STONE, 8, true)
+	box(n, Vector3(0, 0.25, r + 1.6), Vector3(2.4, 0.5, 1.2), STONE)            # marche
+	var col_h := 3.6
+	for i in 8:
+		var a := TAU * i / 8.0 + PI / 8.0
+		var p := Vector3(cos(a) * r, base_h + col_h * 0.5, sin(a) * r)
+		cylinder(n, p, 0.17, 0.2, col_h, Color(0.18, 0.16, 0.15), 8, true)
+		cylinder(n, Vector3(p.x, base_h + col_h - 0.5, p.z), 0.24, 0.24, 0.3, GOLD, 8)
+		# Garde-corps entre les colonnes (sauf l'entrée, côté +Z).
+		var a2 := TAU * (i + 1) / 8.0 + PI / 8.0
+		var mid := Vector3((cos(a) + cos(a2)) * 0.5 * r, 0, (sin(a) + sin(a2)) * 0.5 * r)
+		if mid.z > r * 0.8:
+			continue
+		var rail := box(n, Vector3(mid.x, base_h + 0.5, mid.z), Vector3(r * 0.76, 1.0, 0.12), Color(0.20, 0.17, 0.14))
+		rail.rotation.y = atan2(mid.x, mid.z)   # axe X local = tangent au cercle
+		var orn := box(n, Vector3(mid.x * 1.01, base_h + 0.5, mid.z * 1.01), Vector3(r * 0.5, 0.5, 0.14), GOLD.darkened(0.2), false)
+		orn.rotation.y = rail.rotation.y
+	cylinder(n, Vector3(0, base_h + col_h, 0), r + 0.25, r + 0.25, 0.35, Color(0.22, 0.20, 0.18), 8)
+	box(n, Vector3(0, base_h + 0.45, 0), Vector3(1.4, 0.45, 1.0), WOOD)          # table basse
+	for o in [Vector3(-1.2, 0, 0), Vector3(1.2, 0, 0), Vector3(0, 0, -1.0)]:
+		box(n, Vector3(0, base_h + 0.08, 0) + o, Vector3(0.7, 0.12, 0.7), LACQUER, false)
+	cylinder(n, Vector3(0.2, base_h + 0.78, 0), 0.12, 0.15, 0.2, PLASTER, 8)
+	var slate := Color(0.26, 0.30, 0.30)
+	roof_octagon(n, Vector3(0, base_h + col_h + 0.15, 0), r + 1.9, 1.7, slate, 1.0)
+	cylinder(n, Vector3(0, base_h + col_h + 1.9, 0), 1.6, 1.8, 1.3, Color(0.22, 0.18, 0.14), 8)
+	roof_octagon(n, Vector3(0, base_h + col_h + 2.5, 0), 2.9, 1.3, slate, 0.6)
+	cylinder(n, Vector3(0, base_h + col_h + 4.1, 0), 0.25, 0.35, 0.6, GOLD, 8)
+	cylinder(n, Vector3(0, base_h + col_h + 4.7, 0), 0.05, 0.22, 0.9, GOLD, 8)
+	n.set_meta("inside", Vector3(0, base_h, 1.5))
+	n.set_meta("entry", Vector3(0, 0, r + 3.0))
+	return n
+
+# --- Palais de la famille Long (Pavillon du Dragon), VISITABLE ---------------------
+
+## Palais sur 3 niveaux (façade +Z local, sol à y = 0 local) :
+##   RDC   : vestibule à colonnes, COUR INTÉRIEURE à ciel ouvert entourée de
+##           galeries, SALLE DE BAL au fond (7 m sous plafond).
+##   1er   : SALLE DU CONSEIL avec le TRÔNE DU PATRIARCHE, balcon sur la cour.
+##   2e    : SALLE DU TRÉSOR, antichambre de garde, CHEMIN DE GUET à ciel ouvert
+##           tout autour (guérites d'angle) pour surveiller le domaine.
+## Méta : points de passage pour les tests et les quêtes.
+func long_palace(pos: Vector3, rot_y: float, parent: Node3D = null) -> Node3D:
+	var n := node(parent, pos, rot_y)
+	var H0 := 7.0           # hauteur du rez-de-chaussée
+	var F1 := 7.3           # sol du 1er étage
+	var H1 := 5.0
+	var F2 := 12.6          # sol du 2e étage (= toit-terrasse du 1er)
+	var H2 := 4.0
+	var wallc := PLASTER
+	var dark := Color(0.20, 0.17, 0.15)
+	box(n, Vector3(0, 0.01, 0), Vector3(39.5, 0.02, 29.5), Color(0.55, 0.50, 0.46), false)
+	# --- Rez-de-chaussée : murs extérieurs (porte en façade x ±2.5).
+	box(n, Vector3(0, H0 * 0.5, -14.75), Vector3(40, H0, 0.5), wallc)
+	for xs in [-1, 1]:
+		box(n, Vector3(xs * 19.75, H0 * 0.5, 0), Vector3(0.5, H0, 30), wallc)
+		box(n, Vector3(xs * 11.25, H0 * 0.5, 14.75), Vector3(17.5, H0, 0.5), wallc)
+		cylinder(n, Vector3(xs * 3.2, 2.6, 15.3), 0.35, 0.38, 5.2, LACQUER, 8, true)
+		banner(Vector3(xs * 6.0, 6.0, 15.1), 0.0, 4.0, GOLD, n)
+	box(n, Vector3(0, 6.0, 14.75), Vector3(5.0, 2.0, 0.5), wallc)
+	box(n, Vector3(0, 5.6, 15.05), Vector3(5.6, 1.0, 0.12), GOLD, false)          # plaque d'entrée
+	# Vestibule (z 10..15) : rangée de colonnes ouvrant sur la cour.
+	for x in [-16, -12, -8, -4, 4, 8, 12, 16]:
+		cylinder(n, Vector3(x, H0 * 0.5, 10), 0.3, 0.33, H0, LACQUER, 8, true)
+	roof(n, Vector3(0, H0, 12.5), 42.0, 7.0, 2.0, ROOF_SLATE, 1.2)
+	# Galeries latérales (x ±12..20, z -2..10), ouvertes sur la cour.
+	for xs in [-1, 1]:
+		for z in [-1.0, 2.5, 6.0]:
+			cylinder(n, Vector3(xs * 12.0, H0 * 0.5, z), 0.28, 0.3, H0, LACQUER, 8, true)
+		roof(n, Vector3(xs * 16.0, H0, 4.0), 10.0, 14.0, 1.8, ROOF_SLATE, 0.8)
+	# Cour intérieure : dallage, bassin, arbre, lanternes.
+	box(n, Vector3(0, 0.03, 4), Vector3(23, 0.04, 11.5), PAVING.lightened(0.05), false)
+	cylinder(n, Vector3(0, 0.3, 4), 2.2, 2.4, 0.6, STONE, 16, true)
+	cylinder(n, Vector3(0, 0.58, 4), 1.9, 1.9, 0.04, WATER, 16)
+	tree_cherry(Vector3(-7, 0, 6), 0.9, n)
+	tree_cherry(Vector3(7, 0, 6), 0.9, n)
+	# Mur entre cour/galeries et salle de bal (ouverture centrale x ±4, portes latérales).
+	box(n, Vector3(-12.0, H0 * 0.5, -2.25), Vector3(16.0, H0, 0.5), wallc)
+	box(n, Vector3(12.0, H0 * 0.5, -2.25), Vector3(16.0, H0, 0.5), wallc)
+	box(n, Vector3(0, 6.0, -2.25), Vector3(8.0, 2.0, 0.5), wallc)
+	# Salle de bal (z -15..-2).
+	box(n, Vector3(0, 0.03, -8.5), Vector3(30, 0.04, 9.0), Color(0.55, 0.12, 0.12), false)   # tapis
+	for x in [-12.0, 0.0, 12.0]:
+		_lamp(n, Vector3(x, H0 - 1.2, -8.5), 1.4, 12.0)
+	for x in [-14, -7, 7, 14]:
+		cylinder(n, Vector3(x, H0 * 0.5, -5.0), 0.32, 0.35, H0, LACQUER, 8, true)
+	box(n, Vector3(14.5, 0.3, -12.5), Vector3(6.0, 0.6, 3.0), WOOD)                     # estrade des musiciens
+	# Plancher du 1er (trémie d'escalier x -19.5..-5, z -14.5..-12.4).
+	box(n, Vector3(0, F1 - 0.15, -7.2), Vector3(40, 0.3, 10.4), WOOD)
+	box(n, Vector3(7.5, F1 - 0.15, -13.7), Vector3(25.0, 0.3, 2.6), WOOD)
+	stairs(Vector3(-18.5, 0, -13.5), -PI * 0.5, 2.0, 13.0, F1, n)
+	# --- 1er étage : salle du conseil et trône du patriarche.
+	box(n, Vector3(0, F1 + H1 * 0.5, -14.75), Vector3(40, H1, 0.5), wallc)
+	for xs in [-1, 1]:
+		box(n, Vector3(xs * 19.75, F1 + H1 * 0.5, -8.5), Vector3(0.5, H1, 13.0), wallc)
+	balustrade(Vector3(-19.5, F1, -2.4), Vector3(19.5, F1, -2.4), n)                   # balcon sur la cour
+	box(n, Vector3(0, F1 + 0.2, -12.5), Vector3(8.0, 0.4, 4.0), STONE.darkened(0.1))   # estrade
+	box(n, Vector3(0, F1 + 0.6, -13.3), Vector3(5.0, 0.4, 2.4), STONE.darkened(0.15))
+	box(n, Vector3(0, F1 + 1.05, -13.6), Vector3(1.8, 0.5, 1.2), GOLD)                 # trône
+	box(n, Vector3(0, F1 + 2.2, -14.15), Vector3(1.9, 2.4, 0.3), GOLD, false)
+	for xs in [-1, 1]:
+		box(n, Vector3(xs * 0.95, F1 + 1.5, -13.6), Vector3(0.2, 0.5, 1.2), GOLD, false)
+		banner(Vector3(xs * 3.5, F1 + 4.6, -14.4), 0.0, 3.8, ROOF_GOLD, n)
+		for z in [-10.0, -7.0, -4.5]:
+			box(n, Vector3(xs * 7.0, F1 + 0.25, z), Vector3(1.0, 0.5, 1.0), WOOD)         # sièges du conseil
+	box(n, Vector3(0, F1 + 0.02, -7.0), Vector3(3.0, 0.04, 8.0), Color(0.55, 0.12, 0.12), false)
+	_lamp(n, Vector3(-6, F1 + H1 - 1.0, -9), 1.0, 10.0)
+	_lamp(n, Vector3(6, F1 + H1 - 1.0, -9), 1.0, 10.0)
+	# Plancher du 2e = toit-terrasse (trémie x 7.6..19.5, z -14.5..-12.4).
+	box(n, Vector3(0, F2 - 0.15, -7.2), Vector3(40, 0.3, 10.4), STONE)
+	box(n, Vector3(-6.0, F2 - 0.15, -13.7), Vector3(28.0, 0.3, 2.6), STONE)
+	stairs(Vector3(18.5, F1, -13.5), PI * 0.5, 2.0, 10.6, F2 - F1, n)
+	balustrade(Vector3(12.2, F2, -12.2), Vector3(19.5, F2, -12.2), n)                  # garde-corps de la trémie
+	# Avant-toits décoratifs autour du 1er étage.
+	for spec in [[Vector3(0, F2 - 0.4, -1.4), Vector3(42, 0.25, 2.2)], [Vector3(0, F2 - 0.4, -15.8), Vector3(42, 0.25, 2.2)],
+			[Vector3(-21.0, F2 - 0.4, -8.5), Vector3(2.2, 0.25, 15.0)], [Vector3(21.0, F2 - 0.4, -8.5), Vector3(2.2, 0.25, 15.0)]]:
+		box(n, spec[0], spec[1], ROOF_SLATE, false)
+	# --- 2e étage : trésor (x -12..4), antichambre de garde (x 4..12), guet tout autour.
+	var y2 := F2 + H2 * 0.5
+	box(n, Vector3(0, y2, -14.75), Vector3(24, H2, 0.5), wallc)
+	box(n, Vector3(-11.75, y2, -10.0), Vector3(0.5, H2, 10.0), wallc)
+	box(n, Vector3(11.75, y2, -8.7), Vector3(0.5, H2, 7.4), wallc)                      # côté est (passage de l'escalier)
+	box(n, Vector3(11.75, F2 + 3.2, -13.4), Vector3(0.5, 1.6, 2.6), wallc)
+	box(n, Vector3(-4.0, y2, -5.25), Vector3(16.0, H2, 0.5), wallc)                     # façade du trésor
+	box(n, Vector3(5.6, y2, -5.25), Vector3(3.2, H2, 0.5), wallc)                       # façade antichambre (porte x 7.2..8.8)
+	box(n, Vector3(10.4, y2, -5.25), Vector3(3.2, H2, 0.5), wallc)
+	box(n, Vector3(8.0, F2 + 3.3, -5.25), Vector3(1.6, 1.4, 0.5), wallc)
+	box(n, Vector3(4.0, y2, -12.0), Vector3(0.5, H2, 6.0), wallc)                       # cloison (porte z -9..-7.4)
+	box(n, Vector3(4.0, y2, -6.2), Vector3(0.5, H2, 1.9), wallc)
+	box(n, Vector3(4.0, F2 + 3.3, -8.2), Vector3(0.5, 1.4, 1.6), wallc)
+	box(n, Vector3(0, F2 + H2 + 0.1, -10.0), Vector3(24, 0.2, 10.0), dark, false)        # plafond
+	for x in [-9.5, -7.0, -4.5, -2.0]:
+		box(n, Vector3(x, F2 + 0.4, -13.6), Vector3(1.6, 0.8, 1.0), WOOD.darkened(0.2))    # coffres
+		box(n, Vector3(x, F2 + 0.85, -13.6), Vector3(1.7, 0.1, 1.1), GOLD, false)
+	for p in [Vector3(-9, 0, -7.5), Vector3(-6, 0, -8.5), Vector3(-1, 0, -7.5)]:
+		cylinder(n, p + Vector3(0, F2 + 0.35, 0), 0.2, 0.7, 0.7, GOLD.lightened(0.1), 10)  # tas d'or
+	cylinder(n, Vector3(1.8, F2 + 0.9, -11.5), 0.3, 0.4, 1.8, Color(0.35, 0.70, 0.50), 8)  # statue de jade
+	weapon_rack(Vector3(-10.8, F2, -10.0), PI * 0.5, n)
+	_lamp(n, Vector3(-4, F2 + 3.0, -10), 0.8, 9.0)
+	_lamp(n, Vector3(8, F2 + 3.0, -9), 0.6, 7.0)
+	roof(n, Vector3(0, F2 + H2 + 0.2, -10.0), 28.0, 14.0, 3.6, ROOF_GOLD, 1.6)
+	# Chemin de guet : garde-corps extérieurs + guérites d'angle + braseros.
+	balustrade(Vector3(-19.6, F2, -2.4), Vector3(19.6, F2, -2.4), n)
+	balustrade(Vector3(-19.6, F2, -14.6), Vector3(-19.6, F2, -2.4), n)
+	balustrade(Vector3(19.6, F2, -14.6), Vector3(19.6, F2, -2.4), n)
+	balustrade(Vector3(-19.6, F2, -14.6), Vector3(-12.2, F2, -14.6), n)
+	for xs in [-1, 1]:
+		pavilion(Vector3(xs * 17.0, F2, -4.4), 0.0, 2.0, 2.0, 2.4, ROOF_SLATE, n)
+		cylinder(n, Vector3(xs * 15.0, F2 + 0.45, -12.0), 0.35, 0.25, 0.9, STONE_DARK, 8, true)
+		box(n, Vector3(xs * 15.0, F2 + 1.0, -12.0), Vector3(0.45, 0.3, 0.45), Color(1.0, 0.55, 0.15), false, true)
+	n.set_meta("ridge_y", F2 + H2 + 0.2 + 3.6)
+	n.set_meta("ridge_len", 16.0)
+	n.set_meta("pts", {
+		"dehors": Vector3(0, 0, 18.5), "porte": Vector3(0, 0, 13.0), "cour": Vector3(0, 0, 0.5),
+		"salle_bal": Vector3(0, 0, -7.5), "esc1_approche": Vector3(-19.0, 0, -10.0), "esc1_bas": Vector3(-19.0, 0, -13.5),
+		"esc1_haut": Vector3(-4.8, F1, -13.5), "conseil": Vector3(-4.8, F1, -9.0), "conseil_sud": Vector3(0, F1, -5.75), "trone": Vector3(0, F1, -9.6),
+		"esc2_approche": Vector3(19.0, F1, -9.0), "esc2_bas": Vector3(19.0, F1, -13.5), "esc2_haut": Vector3(7.0, F2, -13.5), "esc2_sortie": Vector3(5.4, F2, -13.5),
+		"antichambre": Vector3(6.5, F2, -8.2), "tresor": Vector3(-1.0, F2, -9.5), "sortie_guet": Vector3(8.0, F2, -6.2),
+		"guet": Vector3(8.0, F2, -3.6), "guet_coin": Vector3(-14.0, F2, -3.6),
+	})
+	return n

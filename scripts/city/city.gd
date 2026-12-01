@@ -44,7 +44,15 @@ const ZONES := {
 	"jardins_nobles": "Jardins des Nobles",
 	"belvedere": "Belvédère",
 	"pavillon_dragon": "Pavillon du Dragon",
-	"pavillon_dragon_salle": "Grande salle du Pavillon du Dragon",
+	"pavillon_dragon_salle": "Palais du Pavillon du Dragon",
+	"palais_long_cour": "Cour intérieure du palais",
+	"palais_long_salle_bal": "Salle de bal",
+	"palais_long_trone": "Salle du trône du patriarche",
+	"palais_long_tresor": "Salle du trésor",
+	"palais_long_guet": "Chemin de guet",
+	"cour_honneur": "Grande cour du Pavillon du Dragon",
+	"caserne_long": "Caserne des Long",
+	"logements_long": "Logements de la famille Long",
 	"etang_dragon": "Étang du Dragon",
 	"terrain_entrainement": "Terrain d'entraînement",
 	"cour_luo": "Cour des Luo",
@@ -82,6 +90,8 @@ var barracks_node: Node3D
 var mill_wheel: Node3D
 var dragon_hall: Node3D
 var luo_court: Node3D
+var long_barracks: Node3D
+var tea_house: Node3D
 var house_count := 0
 var stalls: Array = []      # positions des étals (marchands)
 var _rej := {}
@@ -619,42 +629,63 @@ func _noble_quarter() -> void:
 	set_meta("belvedere", Vector3(-90, y, -48))
 
 ## Pavillon du Dragon (famille Long, Long Jiu) : le domaine le plus prestigieux.
+##   Porte fortifiée à l'ouest -> allée -> GRANDE COUR d'honneur -> PALAIS sur
+##   podium (visitable sur 3 niveaux). Autour : caserne des soldats et terrain
+##   d'entraînement (est), jardins (ouest), étang, pavillon de thé octogonal
+##   (avancée sur la ville), logements de la famille (nord), cour des Luo.
 func _dragon_pavilion() -> void:
 	var y := L.UPPER_Y
 	k.wall_line(Vector3(72, y, -46), Vector3(72, y, -84), 4.0)
 	k.wall_line(Vector3(72, y, -96), Vector3(72, y, -172), 4.0)
-	k.wall_line(Vector3(72, y, -172), Vector3(205, y, -172), 4.0)
+	k.wall_line(Vector3(72, y, -172), Vector3(208, y, -172), 4.0)
 	k.gatehouse(Vector3(72, y, -90), -PI * 0.5, 16.0, 7.0)
 	for z in [-80.0, -100.0]:
 		k.guard_post(Vector3(62, y, z), -PI * 0.5)
-	# Podium et grande salle à trois niveaux, toit d'or, dragon sur le faîte.
-	k.box(null, Vector3(150, y + 2.0, -125), Vector3(56, 4.0, 34), Kit.STONE)
-	k.box(null, Vector3(150, y + 3.5, -107.95), Vector3(56, 0.6, 0.15), Kit.LACQUER, false)
-	k.stairs(Vector3(150, y, -100), 0.0, 14.0, 8.0, 4.0)
-	for seg in [[Vector2(122.4, -108.4), Vector2(141.6, -108.4)], [Vector2(158.4, -108.4), Vector2(177.6, -108.4)],
-			[Vector2(122.4, -108.4), Vector2(122.4, -141.6)], [Vector2(177.6, -108.4), Vector2(177.6, -141.6)]]:
-		k.balustrade(Vector3(seg[0].x, y + 4, seg[0].y), Vector3(seg[1].x, y + 4, seg[1].y))
-	dragon_hall = k.hall(Vector3(150, y + 4, -128), 0.0, 34, 18, 8.0, Kit.ROOF_GOLD, 3)
-	k.dragon_ridge(dragon_hall, Vector3(0, dragon_hall.get_meta("ridge_y"), 0), dragon_hall.get_meta("ridge_len") + 6.0)
+	# Allée d'honneur et grande cour devant le palais.
+	k.ribbon(PackedVector2Array([Vector2(76, -90), Vector2(126, -90)]), 8.0, y + 0.03, Kit.PAVING.lightened(0.06))
+	k.box(null, Vector3(150, y + 0.03, -88), Vector3(56, 0.06, 26), Kit.PAVING.lightened(0.08), false)
+	for x in [128.0, 140.0, 160.0, 172.0]:
+		k.cylinder(null, Vector3(x, y + 5.0, -78), 0.12, 0.14, 10.0, Kit.WOOD.darkened(0.2), 6, true)   # mâts
+		k.banner(Vector3(x, y + 9.6, -77.85), 0.0, 4.0, Kit.ROOF_GOLD)
+	for x in [124.0, 176.0]:
+		for z in [-80.0, -96.0]:
+			k.lantern_post(Vector3(x, y, z))
 	for xs in [-1, 1]:
-		k.box(null, Vector3(150 + xs * 9.0, y + 1.0, -97.0), Vector3(1.6, 2.0, 2.6), Kit.GOLD.darkened(0.15))
-		k.banner(Vector3(150 + xs * 12.0, y + 12.0, -109.0), 0.0, 7.0, Kit.ROOF_GOLD)
-		k.lantern_post(Vector3(150 + xs * 16.0, y, -95.0))
-	# Étang et pavillon d'eau.
+		k.guard_post(Vector3(150 + xs * 14.0, y, -99.5), PI if xs > 0 else PI)
+	# Podium et palais.
+	k.box(null, Vector3(150, y + 1.5, -128), Vector3(52, 3.0, 42), Kit.STONE)
+	k.box(null, Vector3(150, y + 2.6, -106.95), Vector3(52, 0.5, 0.15), Kit.LACQUER, false)
+	k.stairs(Vector3(150, y, -101), 0.0, 12.0, 6.0, 3.0)
+	for seg in [[Vector2(124.4, -107.4), Vector2(142.6, -107.4)], [Vector2(157.4, -107.4), Vector2(175.6, -107.4)],
+			[Vector2(124.4, -107.4), Vector2(124.4, -148.6)], [Vector2(175.6, -107.4), Vector2(175.6, -148.6)]]:
+		k.balustrade(Vector3(seg[0].x, y + 3, seg[0].y), Vector3(seg[1].x, y + 3, seg[1].y))
+	for xs in [-1, 1]:
+		k.box(null, Vector3(150 + xs * 9.0, y + 1.0, -99.0), Vector3(1.6, 2.0, 2.6), Kit.GOLD.darkened(0.15))   # lions d'or
+	dragon_hall = k.long_palace(Vector3(150, y + 3.0, -130), 0.0)
+	k.dragon_ridge(dragon_hall, Vector3(0, dragon_hall.get_meta("ridge_y"), -10.0), dragon_hall.get_meta("ridge_len") + 4.0)
+	# Étang et pavillon d'eau (ouest).
 	k.pond(Vector3(100, y, -128), Vector2(18, 26))
 	k.pavilion(Vector3(113, y, -128), PI * 0.5, 4.5, 4.5, 3.4, Kit.ROOF_RED)
-	# Terrain d'entraînement des gardes Long.
+	# Jardins (ouest et sud-ouest) : cerisiers, saules, rochers, lanternes de pierre.
+	for p in [Vector3(86, y, -58), Vector3(98, y, -66), Vector3(112, y, -56), Vector3(90, y, -104), Vector3(118, y, -110),
+			Vector3(84, y, -140), Vector3(130, y, -66), Vector3(108, y, -78)]:
+		k.tree_cherry(p, rng.randf_range(1.0, 1.3))
+	for p in [Vector3(92, y, -114), Vector3(116, y, -144), Vector3(100, y, -50)]:
+		k.tree_willow(p, 1.0)
+	for p in [Vector3(96, y, -60), Vector3(104, y, -70), Vector3(88, y, -118)]:
+		var rock: Node3D = k.box(null, p + Vector3(0, 0.6, 0), Vector3(1.8, 1.2, 1.4), Kit.STONE_DARK.darkened(0.1))
+		rock.rotation = Vector3(0.2, rng.randf() * TAU, 0.15)
+	# Caserne des soldats Long (avec cachot) et terrain d'entraînement (est).
+	long_barracks = k.barracks(Vector3(205, y, -115), -PI * 0.5)
 	k.box(null, Vector3(205, y + 0.03, -78), Vector3(24, 0.06, 28), Kit.SAND, false)
 	for p in [Vector3(198, y, -70), Vector3(204, y, -70), Vector3(210, y, -70), Vector3(201, y, -80), Vector3(207, y, -80)]:
 		k.dummy(p)
 	k.weapon_rack(Vector3(215.5, y, -88), -PI * 0.5)
-	k.guard_post(Vector3(192, y, -94), PI)
-	# Terrasse à thé sur l'avancée, vue sur toute la ville.
-	k.pavilion(Vector3(172, y, -30), 0.1, 6.0, 4.5, 3.2, Kit.ROOF_GOLD)
-	k.box(null, Vector3(172, y + 0.8, -30), Vector3(1.6, 0.35, 1.0), Kit.WOOD)
-	for p in [Vector3(92, y, -60), Vector3(120, y, -66), Vector3(186, y, -120), Vector3(186, y, -140), Vector3(130, y, -158), Vector3(160, y, -60)]:
-		k.tree_cherry(p, 1.2)
-	# Cour protégée où s'installent les Luo, sous la protection du Pavillon (ch. 25).
+	# Pavillon de thé octogonal sur l'avancée : vue sur toute la ville.
+	tea_house = k.tea_pavilion(Vector3(172, y, -31), 0.2)
+	# Logements de la famille Long (nord), cour des Luo.
+	for c in [[Vector3(166, y, -161), 12.0], [Vector3(186, y, -161), 12.0], [Vector3(128, y, -162), 10.0]]:
+		k.hall(c[0], 0.0, c[1], 6.0, 4.2, Kit.ROOF_SLATE, 2)
 	luo_court = k.compound(Vector3(100, y, -158), 0.0, 22, 16, Kit.ROOF_SLATE)
 
 ## Domaine des Cai, au sommet : il domine la ville.
@@ -706,10 +737,18 @@ func _zones() -> void:
 	_zone("jardins_nobles", Vector3(-110, L.UPPER_Y, -82), Vector3(190, 10, 50))
 	_zone("belvedere", get_meta("belvedere"), Vector3(12, 10, 12))
 	_zone("pavillon_dragon", Vector3(150, L.UPPER_Y, -108), Vector3(156, 14, 130))
-	_zone("pavillon_dragon_salle", Vector3(150, L.UPPER_Y + 4, -125), Vector3(56, 12, 34))
+	_zone("pavillon_dragon_salle", Vector3(0, 0, 0), Vector3(40, 22, 30), dragon_hall)
+	_zone("palais_long_cour", Vector3(0, 0, 4), Vector3(24, 6.5, 12), dragon_hall)
+	_zone("palais_long_salle_bal", Vector3(0, 0, -8.5), Vector3(39, 6.8, 12.5), dragon_hall)
+	_zone("palais_long_trone", Vector3(0, 7.3, -8.5), Vector3(39, 4.8, 12.5), dragon_hall)
+	_zone("palais_long_guet", Vector3(0, 12.6, -8.5), Vector3(40, 5, 13), dragon_hall)
+	_zone("palais_long_tresor", Vector3(-4, 12.6, -10), Vector3(15.5, 3.8, 9.5), dragon_hall)
+	_zone("cour_honneur", Vector3(150, L.UPPER_Y, -88), Vector3(56, 10, 26))
+	_zone("caserne_long", Vector3(0, 0, 0), Vector3(30, 8, 22), long_barracks)
+	_zone("logements_long", Vector3(160, L.UPPER_Y, -161), Vector3(80, 10, 18))
 	_zone("etang_dragon", Vector3(104, L.UPPER_Y, -128), Vector3(26, 10, 32))
 	_zone("terrain_entrainement", Vector3(205, L.UPPER_Y, -78), Vector3(24, 10, 28))
-	_zone("terrasse_the", Vector3(172, L.UPPER_Y, -32), Vector3(30, 10, 22))
+	_zone("terrasse_the", Vector3(0, 0, 0), Vector3(13, 8, 13), tea_house)
 	_zone("domaine_cai", Vector3(0, L.SUMMIT_Y, -202), Vector3(180, 16, 72))
 	var w = get_parent().get_node_or_null("World")
 	if w and w.has_meta("docks"):

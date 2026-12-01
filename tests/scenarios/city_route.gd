@@ -162,7 +162,7 @@ func run(runner) -> void:
 	await path([Vector2(-90, -56), Vector2(-60, -60), Vector2(-10, -62), Vector2(0, -84), Vector2(40, -86), Vector2(60, -90)])
 	await step("porte du Pavillon du Dragon", Vector3(84, 0, -90), "pavillon_dragon")
 	await step("", Vector3(150, 0, -92))
-	await step("grande salle du Pavillon du Dragon", Vector3(150, 0, -112), "pavillon_dragon_salle", 14.0, 0.6)
+	await step("sur le podium du palais des Long", Vector3(150, 0, -109), "", 13.0, 0.6)
 	await step("", Vector3(150, 0, -92))
 	await step("", Vector3(120, 0, -92))
 	await step("", Vector3(100, 0, -100))
@@ -172,7 +172,14 @@ func run(runner) -> void:
 	await path([Vector2(100, -147), Vector2(86, -147), Vector2(86, -113), Vector2(100, -100), Vector2(150, -90)])
 	await step("terrain d'entraînement", Vector3(198, 0, -90), "terrain_entrainement")
 	await step("", Vector3(186, 0, -60))
-	await step("terrasse à thé", Vector3(172, 0, -37), "terrasse_the")
+	await step("", Vector3(160, 0, -40))
+	await step("", Vector3(160, 0, -26))
+	var tea: Node3D = city.tea_house
+	await step("", tea.to_global(tea.get_meta("entry")), "", NAN, 0.5)
+	await step("pavillon de thé", tea.to_global(tea.get_meta("inside")), "terrasse_the", NAN, 0.5)
+	await step("", tea.to_global(tea.get_meta("entry")), "", NAN, 0.5)
+	await step("", Vector3(160, 0, -26))
+	await step("", Vector3(160, 0, -40))
 	await path([Vector2(186, -60), Vector2(150, -90), Vector2(84, -90), Vector2(60, -90), Vector2(40, -86), Vector2(0, -84), Vector2(0, -136)])
 
 	# --- Sommet : domaine des Cai
@@ -234,6 +241,7 @@ func run(runner) -> void:
 	var visited: Dictionary = t.player().visited_zones
 	var missing := []
 	for id in city.ZONES:
-		if not visited.has(id) and not city.shops2.has(id):   # 2e série : test shops_check
+		var other_test: bool = city.shops2.has(id) or id.begins_with("palais_long") or id in ["pavillon_dragon_salle", "caserne_long", "logements_long", "cour_honneur"]
+		if not visited.has(id) and not other_test:   # couverts par shops_check / dragon_check
 			missing.append(id)
 	t.check(missing.is_empty(), "toutes les zones visitées (manquantes : %s)" % [missing])

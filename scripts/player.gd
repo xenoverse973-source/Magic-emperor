@@ -33,11 +33,19 @@ var visited_zones := {}
 @onready var cam_pivot: Node3D = $CameraPivot
 @onready var spring: SpringArm3D = $CameraPivot/SpringArm3D
 @onready var visual: Node3D = $Visual
+var character: Node3D   ## personnage animé (squelette commun)
+@export var character_id := "zhuo_fan"   ## modèle importé s'il existe, sinon corps provisoire
 
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
 func _ready() -> void:
 	spring.add_excluded_object(get_rid())
+	character = Node3D.new()
+	character.name = "Character"
+	character.set_script(preload("res://scripts/characters/character.gd"))
+	character.character_id = character_id
+	character.rotation.y = PI   # le personnage regarde +Z ; le contrôleur considère -Z comme l'avant
+	visual.add_child(character)
 	floor_snap_length = step_height + 0.1   # reste collé au sol en descendant les marches
 	spring.rotation.x = -0.4  # caméra légèrement plongeante
 	if not TestRunner.active:
@@ -237,6 +245,10 @@ func _update_zone() -> void:
 	if best != current_zone:
 		current_zone = best
 		zone_changed.emit(best)
+
+func _process(_delta: float) -> void:
+	if character:
+		character.set_locomotion(velocity, is_on_floor(), climbing, swimming)
 
 ## État lisible par les tests.
 func debug_state() -> Dictionary:

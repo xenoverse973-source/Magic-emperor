@@ -31,3 +31,9 @@ Terrain 2,4 km × 2,4 km (cellules de 4 m, morceaux de 200 m avec collision) : c
 
 ### Zones nommées (pour les quêtes)
 Area3D invisibles (groupe `zones`), elles peuvent se chevaucher : la plus petite l'emporte. Le joueur expose `current_zone`, `visited_zones` et le signal `zone_changed(zone_id)`. Liste dans `ZONES` (city.gd).
+
+## Personnages (`scripts/characters/`)
+- `rig.gd` : **squelette commun** (135 os) = les 56 os du profil humanoïde standard de Godot (compatibilité avec toute animation mocap retargetée) + torsions, visage complet, doigts, chaînes de cheveux et de vêtements, points d'attache, points de démembrement (`CUTS`).
+- `character.gd` : personnage animé — modèle importé s'il existe, sinon corps provisoire original ; animations (repos, marche, course, saut, chute, escalade, nage, accroupi) ; ressorts des cheveux/vêtements ; clignement ; `detach("bras_gauche")` pour le démembrement.
+- `registry.gd` : registre des personnages et emplacement des modèles (ex. Zhuo Fan : `assets/characters/zhuo_fan/`, voir LISEZMOI).
+Tests : `skeleton_check` (structure, animations, ressorts, démembrement), `character_tour` (captures).

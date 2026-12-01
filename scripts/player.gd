@@ -12,7 +12,14 @@ extends CharacterBody3D
 @export var swim_speed := 3.6
 @export var swim_depth := 1.35    ## profondeur d'eau (aux pieds) à partir de laquelle on nage
 
+@export var climb_speed := 2.6
+@export var climb_sprint_speed := 4.2
+@export var climb_reach := 2.6     ## hauteur max d'un rebord dont on peut se hisser
+
 var swimming := false
+var climbing := false
+var wall_normal := Vector3.ZERO
+var has_climbed := false   # a grimpé au moins une fois (tests, quêtes)
 var has_swum := false   # a nagé au moins une fois (utile aux tests et aux quêtes)
 var _waters := {}   # zones d'eau traversées : clé -> niveau de la surface
 
@@ -46,6 +53,11 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	cam_pivot.rotate_y((Input.get_action_strength("cam_left") - Input.get_action_strength("cam_right")) * cam_key_speed * delta)
 
+	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	if climbing:
+		_climb(delta, input)
+		return
+
 	var wl := water_level()
 	swimming = wl - global_position.y > swim_depth
 	if swimming:
@@ -61,7 +73,6 @@ func _physics_process(delta: float) -> void:
 	elif Input.is_action_just_pressed("jump"):
 		velocity.y = jump_velocity
 
-	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var basis_y := Basis(Vector3.UP, cam_pivot.global_rotation.y)
 	var dir := (basis_y * Vector3(input.x, 0, input.y)).normalized()
 	var speed := sprint_speed if Input.is_action_pressed("sprint") else walk_speed
@@ -77,9 +88,9 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0, speed * 8 * delta)
 		velocity.z = move_toward(velocity.z, 0, speed * 8 * delta)
 
+	if dir != Vector3.ZERO and _try_start_climb(dir):
+		return
 	_step_up(delta)
-	if swimming:
-		_climb_out(delta)
 	move_and_slide()
 
 ## Monte les petites marches : seulement si le déplacement est bloqué par une
@@ -108,27 +119,88 @@ func _step_up(delta: float) -> void:
 	global_position.y += step_height
 	apply_floor_snap()
 
-## Se hisser hors de l'eau : en nageant contre un rebord (quai, berge raide)
-## dont le haut est à portée de bras, le personnage monte dessus.
-@export var climb_reach := 2.8
-func _climb_out(delta: float) -> void:
-	var horiz := Vector3(velocity.x, 0, velocity.z)
-	if horiz.length() < 0.5:
+# --- Escalade (façon Assassin's Creed) ------------------------------------------
+# On s'accroche à toute paroi quasi verticale : en courant (sprint) vers elle, en
+# sautant contre elle, en nageant contre elle (quai, berge) ou en tombant contre.
+# Sur la paroi : avancer = monter, reculer = descendre, gauche/droite = latéral.
+# En haut : on se hisse automatiquement. Saut = se décrocher en arrière.
+# Obstacle bas (balustrade, comptoir) en courant : on l'enjambe.
+
+func _ray(from: Vector3, to: Vector3) -> Dictionary:
+	var q := PhysicsRayQueryParameters3D.create(from, to)
+	q.exclude = [get_rid()]
+	return get_world_3d().direct_space_state.intersect_ray(q)
+
+func _is_wall(n: Vector3) -> bool:
+	return absf(n.y) < 0.45
+
+func _try_start_climb(dir: Vector3) -> bool:
+	var chest := _ray(global_position + Vector3.UP * 1.3, global_position + Vector3.UP * 1.3 + dir * 0.9)
+	if chest.is_empty():
+		# Obstacle bas devant (genoux) mais rien à hauteur de poitrine : enjamber.
+		if Input.is_action_pressed("sprint") and is_on_floor():
+			var knee := _ray(global_position + Vector3.UP * 0.7, global_position + Vector3.UP * 0.7 + dir * 0.8)
+			if not knee.is_empty() and _is_wall(knee.normal):
+				return _try_mantle(knee.normal, 1.6)
+		return false
+	if not _is_wall(chest.normal):
+		return false
+	var wants := Input.is_action_pressed("sprint") or Input.is_action_pressed("jump") or not is_on_floor() or swimming
+	if not wants:
+		return false
+	climbing = true
+	has_climbed = true
+	swimming = false
+	wall_normal = chest.normal
+	velocity = Vector3.ZERO
+	return true
+
+func _climb(delta: float, input: Vector2) -> void:
+	if Input.is_action_just_pressed("jump"):
+		climbing = false
+		velocity = wall_normal * 4.5 + Vector3.UP * 4.0
+		move_and_slide()
 		return
-	var motion := horiz.normalized() * 0.5
-	if not test_move(global_transform, motion):
+	var hit := _ray(global_position + Vector3.UP * 1.2, global_position + Vector3.UP * 1.2 - wall_normal * 1.4)
+	if hit.is_empty() or not _is_wall(hit.normal):
+		# Plus de paroi devant la poitrine : le haut est atteint (ou on a lâché).
+		if not _try_mantle(wall_normal, climb_reach):
+			climbing = false
 		return
-	if test_move(global_transform, Vector3.UP * climb_reach):
-		return
-	var raised := global_transform.translated(Vector3.UP * climb_reach)
-	if test_move(raised, motion * 1.6):
-		return
-	var hit := KinematicCollision3D.new()
-	if not test_move(raised.translated(motion * 1.6), Vector3.DOWN * (climb_reach + 0.5), hit):
-		return
-	global_position += Vector3.UP * climb_reach + motion * 1.6
-	velocity.y = 0.0
+	wall_normal = hit.normal
+	var dist: float = (global_position + Vector3.UP * 1.2).distance_to(hit.position)
+	var up := (Vector3.UP - wall_normal * wall_normal.dot(Vector3.UP)).normalized()
+	var right := up.cross(wall_normal)
+	var spd := climb_sprint_speed if Input.is_action_pressed("sprint") else climb_speed
+	velocity = (up * -input.y + right * input.x) * spd - wall_normal * (dist - 0.5) * 6.0
+	visual.rotation.y = atan2(wall_normal.x, wall_normal.z)
+	# Montée : si plus de paroi à hauteur de tête, on se hisse.
+	if input.y < -0.1:
+		var head := _ray(global_position + Vector3.UP * 2.0, global_position + Vector3.UP * 2.0 - wall_normal * 1.4)
+		if head.is_empty() and _try_mantle(wall_normal, climb_reach):
+			return
+	move_and_slide()
+	# Descente jusqu'au sol : on lâche.
+	if input.y > 0.1 and is_on_floor():
+		climbing = false
+
+## Se hisser sur le dessus d'un rebord situé devant (à l'opposé de `n`).
+func _try_mantle(n: Vector3, reach: float) -> bool:
+	var probe := global_position - n * 0.9 + Vector3.UP * (reach + 0.6)
+	var top := _ray(probe, probe + Vector3.DOWN * (reach + 1.2))
+	if top.is_empty() or top.normal.y < 0.6:
+		return false
+	var h: float = top.position.y - global_position.y
+	if h > reach + 0.05 or h < -0.2:
+		return false
+	var target := Transform3D(global_transform.basis, Vector3(probe.x, top.position.y + 0.05, probe.z))
+	if test_move(target, Vector3.UP * 0.1):
+		return false  # pas la place de se tenir debout
+	global_position = target.origin
+	velocity = Vector3.ZERO
+	climbing = false
 	apply_floor_snap()
+	return true
 
 # --- Eau -------------------------------------------------------------------------
 
@@ -175,4 +247,5 @@ func debug_state() -> Dictionary:
 		"facing": snappedf(visual.rotation.y, 0.01),
 		"zone": current_zone,
 		"swimming": swimming,
+		"climbing": climbing,
 	}

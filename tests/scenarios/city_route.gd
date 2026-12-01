@@ -234,6 +234,6 @@ func run(runner) -> void:
 	var visited: Dictionary = t.player().visited_zones
 	var missing := []
 	for id in city.ZONES:
-		if not visited.has(id):
+		if not visited.has(id) and not city.shops2.has(id):   # 2e série : test shops_check
 			missing.append(id)
 	t.check(missing.is_empty(), "toutes les zones visitées (manquantes : %s)" % [missing])

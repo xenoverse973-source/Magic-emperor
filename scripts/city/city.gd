@@ -25,6 +25,11 @@ const ZONES := {
 	"soigneur": "Soigneur",
 	"forgeron": "Forgeron",
 	"taverne": "Taverne",
+	"forgeron_est": "Forgeron de l'est",
+	"alchimiste_est": "Alchimiste de l'est",
+	"soigneur_sud": "Soigneur de la porte sud",
+	"commerce_sud": "Commerce général de la porte sud",
+	"taverne_ouest": "Taverne de l'ouest",
 	"auberge": "Auberge",
 	"auberge_taverne": "Salle de l'auberge",
 	"auberge_chambres": "Chambres de l'auberge",
@@ -60,7 +65,17 @@ var _canal := PackedVector2Array()
 var _wall := PackedVector2Array(L.WALL)
 var _upper := PackedVector2Array(L.UPPER)
 var bridges: Array = []     # ponts du canal (pour les PNJ)
-var shops := {}             # kind -> Node3D
+var shops := {}             # kind -> Node3D (première série, autour de la place)
+var shops2 := {}            # id -> Node3D (deuxième série, répartie dans la ville)
+
+## Deuxième série de boutiques : [id, métier, point visé (près d'une rue)].
+const SHOPS2 := [
+	["forgeron_est", "forge", Vector2(176, 42)],
+	["alchimiste_est", "alchimiste", Vector2(122, 108)],
+	["soigneur_sud", "soigneur", Vector2(48, 196)],
+	["commerce_sud", "commerce", Vector2(4, 214)],
+	["taverne_ouest", "taverne", Vector2(-150, 104)],
+]
 var inn_node: Node3D
 var inn2_node: Node3D
 var barracks_node: Node3D
@@ -85,6 +100,7 @@ func _ready() -> void:
 	_market()
 	_artisans_and_fields()
 	_barracks_and_inns()
+	_district_shops()
 	_organic_houses()
 	_street_life()
 	_noble_quarter()
@@ -449,6 +465,47 @@ func _barracks_and_inns() -> void:
 		k.guard_post(gp[0], gp[1])
 		_reserve(Vector2(gp[0].x, gp[0].z), 3.3)
 
+## Place une boutique face à la rue la plus proche du point visé (cherche un
+## emplacement libre de part et d'autre, en glissant le long de la rue).
+func _district_shops() -> void:
+	for entry in SHOPS2:
+		var target: Vector2 = entry[2]
+		var placed := false
+		var best_s := -1
+		var best_d := INF
+		for si in _streets.size():
+			var pts: PackedVector2Array = _streets[si][0]
+			for i in pts.size():
+				if pts[i].distance_to(target) < best_d:
+					best_d = pts[i].distance_to(target)
+					best_s = si
+		var pts2: PackedVector2Array = _streets[best_s][0]
+		var w: float = _streets[best_s][1]
+		var i0 := 0
+		for i in pts2.size():
+			if pts2[i].distance_to(target) < pts2[i0].distance_to(target):
+				i0 = i
+		for di in range(0, 14):
+			for sgn in [1, -1]:
+				var i: int = clampi(i0 + di * sgn, 1, pts2.size() - 2)
+				var t := (pts2[i + 1] - pts2[i - 1]).normalized()
+				var nrm := Vector2(-t.y, t.x)
+				for side in [1, -1]:
+					var c: Vector2 = pts2[i] + nrm * side * (w * 0.5 + 7.8)
+					var face: Vector2 = -nrm * side
+					var rot := atan2(face.x, face.y)
+					if _free_rect(c, rot, 14.0, 13.0, 0.6, 0.3):
+						var node: Node3D = k.shop(Vector3(c.x, 0, c.y), rot, entry[1])
+						shops2[entry[0]] = node
+						_reserve_rect(c, rot, 14.0, 13.0)
+						_reserve_door(node, 3.0)
+						placed = true
+						break
+				if placed: break
+			if placed: break
+		if not placed:
+			push_warning("Boutique non placée : %s" % entry[0])
+
 ## Maisons le long des rues, puis remplissage (ruelles naturelles).
 func _organic_houses() -> void:
 	var roofs := [Kit.ROOF_SLATE, Kit.ROOF_SLATE.lightened(0.08), Kit.ROOF_RED, Kit.ROOF_TEAL, Color(0.30, 0.30, 0.34)]
@@ -633,6 +690,8 @@ func _zones() -> void:
 	for kind in shops:
 		var id: String = {"commerce": "commerce_general", "forge": "forgeron"}.get(kind, kind)
 		_zone(id, Vector3(0, 0.3, 0), Vector3(11.2, 4.2, 9.2), shops[kind])
+	for id in shops2:
+		_zone(id, Vector3(0, 0.3, 0), Vector3(11.2, 4.2, 9.2), shops2[id])
 	_zone("auberge", Vector3(0, 0, 0.4), Vector3(17, 9, 13.6), inn_node)
 	_zone("auberge_taverne", Vector3(0, 0.3, 0), Vector3(15, 3.9, 11), inn_node)
 	_zone("auberge_chambres", Vector3(0, 4.6, 0), Vector3(15, 3.6, 11), inn_node)

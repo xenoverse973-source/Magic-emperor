@@ -64,9 +64,10 @@ func setup(c) -> void:
 		var g: Node3D = gp
 		var pos := g.to_global(Vector3(0, 0.25, 2.4))
 		_static_npc(pos, g.global_rotation.y, "garde", [Color(0.45, 0.12, 0.10)])
-	for kind in city.shops:
-		var shop: Node3D = city.shops[kind]
-		_static_npc(shop.to_global(Vector3(0, 0.3, -3.6)), shop.global_rotation.y, "artisan_" + kind, ROBES)
+	for dict in [city.shops, city.shops2]:
+		for key in dict:
+			var shop: Node3D = dict[key]
+			_static_npc(shop.to_global(Vector3(0, 0.3, -3.6)), shop.global_rotation.y, "artisan_" + str(shop.get_meta("kind")), ROBES)
 	for inn in [city.inn_node, city.inn2_node]:
 		_static_npc(inn.to_global(Vector3(5.6, 0.3, -0.5)), inn.global_rotation.y - PI * 0.5, "aubergiste", ROBES)
 

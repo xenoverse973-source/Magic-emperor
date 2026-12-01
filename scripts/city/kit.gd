@@ -764,10 +764,21 @@ func shop(pos: Vector3, rot_y: float, kind: String, parent: Node3D = null) -> No
 				box(n, Vector3(t.x, G + 0.45, t.y), Vector3(1.4, 0.9, 0.9), WOOD)
 				for zs in [-1, 1]:
 					box(n, Vector3(t.x, G + 0.22, t.y + zs * 0.8), Vector3(1.4, 0.44, 0.35), WOOD.darkened(0.15), false)
+	# Bannière haute aux couleurs du métier : repérable de loin au-dessus des toits.
+	var c: Color = SHOP_COLORS.get(kind, GOLD)
+	cylinder(n, Vector3(hw + 0.9, 4.5, hd + 1.2), 0.09, 0.11, 9.0, WOOD.darkened(0.2), 6, true)
+	box(n, Vector3(hw + 0.9, 7.2, hd + 1.75), Vector3(0.9, 3.6, 0.06), c, false, true)
+	box(n, Vector3(hw + 0.9, 9.1, hd + 1.2), Vector3(0.25, 0.25, 0.25), GOLD, false)
 	n.set_meta("door", Vector3(0, 0, hd + 2.5))
 	n.set_meta("inside", Vector3(0, G, 2.0))
 	n.set_meta("kind", kind)
 	return n
+
+## Couleur de bannière par métier (repérage dans la ville).
+const SHOP_COLORS := {
+	"forge": Color(0.85, 0.35, 0.12), "alchimiste": Color(0.25, 0.75, 0.35),
+	"soigneur": Color(0.80, 0.95, 0.92), "commerce": Color(0.95, 0.75, 0.20), "taverne": Color(0.85, 0.12, 0.12),
+}
 
 func _shelf(parent: Node3D, pos: Vector3, rot_y: float, jars: bool) -> void:
 	var n := node(parent, pos, rot_y)

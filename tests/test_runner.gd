@@ -53,7 +53,13 @@ func hold(action: String, frames: int) -> void:
 func tap(action: String) -> void:
 	await hold(action, 2)
 
+func headless() -> bool:
+	return DisplayServer.get_name() == "headless"
+
 func shot(label: String) -> void:
+	if headless():
+		log_line("capture ignorée (mode sans rendu) : " + label)
+		return
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
 	var file := "%s/%s.png" % [out_dir, label]
@@ -66,6 +72,20 @@ func player() -> Node:
 func state() -> Dictionary:
 	var p := player()
 	return p.debug_state() if p else {}
+
+## Place une caméra libre (visite de la scène) et la rend active.
+func view(from: Vector3, look_at_point: Vector3) -> void:
+	var cam: Camera3D = get_tree().root.get_node_or_null("TourCam")
+	if cam == null:
+		cam = Camera3D.new()
+		cam.name = "TourCam"
+		cam.fov = 70
+		cam.far = 2000
+		get_tree().root.add_child(cam)
+	cam.position = from
+	cam.look_at(look_at_point)
+	cam.make_current()
+	await wait(3)
 
 func check(cond: bool, msg: String) -> void:
 	if cond:

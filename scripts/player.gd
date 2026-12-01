@@ -9,6 +9,12 @@ extends CharacterBody3D
 @export var mouse_sensitivity := 0.003
 @export var cam_key_speed := 2.2
 @export var step_height := 0.55   ## hauteur de marche franchie automatiquement
+@export var swim_speed := 3.6
+@export var swim_depth := 1.35    ## profondeur d'eau (aux pieds) à partir de laquelle on nage
+
+var swimming := false
+var has_swum := false   # a nagé au moins une fois (utile aux tests et aux quêtes)
+var _waters := {}   # zones d'eau traversées : clé -> niveau de la surface
 
 signal zone_changed(zone_id: String)
 
@@ -25,6 +31,7 @@ var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
 func _ready() -> void:
 	spring.add_excluded_object(get_rid())
+	floor_snap_length = step_height + 0.1   # reste collé au sol en descendant les marches
 	spring.rotation.x = -0.4  # caméra légèrement plongeante
 	if not TestRunner.active:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -39,7 +46,17 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	cam_pivot.rotate_y((Input.get_action_strength("cam_left") - Input.get_action_strength("cam_right")) * cam_key_speed * delta)
 
-	if not is_on_floor():
+	var wl := water_level()
+	swimming = wl - global_position.y > swim_depth
+	if swimming:
+		has_swum = true
+	if swimming:
+		# Flotte la tête hors de l'eau ; Saut = se hisser (pour sortir sur la berge).
+		var target_y := wl - swim_depth - 0.05
+		velocity.y = clampf((target_y - global_position.y) * 4.0, -3.0, 3.0)
+		if Input.is_action_pressed("jump"):
+			velocity.y = 3.0
+	elif not is_on_floor():
 		velocity.y -= gravity * delta
 	elif Input.is_action_just_pressed("jump"):
 		velocity.y = jump_velocity
@@ -48,6 +65,8 @@ func _physics_process(delta: float) -> void:
 	var basis_y := Basis(Vector3.UP, cam_pivot.global_rotation.y)
 	var dir := (basis_y * Vector3(input.x, 0, input.y)).normalized()
 	var speed := sprint_speed if Input.is_action_pressed("sprint") else walk_speed
+	if swimming:
+		speed = swim_speed
 
 	if dir != Vector3.ZERO:
 		velocity.x = dir.x * speed
@@ -61,8 +80,9 @@ func _physics_process(delta: float) -> void:
 	_step_up(delta)
 	move_and_slide()
 
-## Monte les petites marches : si le déplacement horizontal est bloqué mais
-## libre `step_height` plus haut, on soulève le joueur (move_and_slide le repose).
+## Monte les petites marches : seulement si le déplacement est bloqué par une
+## paroi quasi verticale (pas par une pente du sol), que la place est libre
+## `step_height` plus haut, et qu'il y a bien un sol sur lequel se poser.
 func _step_up(delta: float) -> void:
 	if not is_on_floor():
 		return
@@ -70,15 +90,35 @@ func _step_up(delta: float) -> void:
 	if motion.length() < 0.001:
 		return
 	motion = motion.normalized() * maxf(motion.length(), 0.15)
-	if not test_move(global_transform, motion):
+	var lifted := global_transform.translated(Vector3.UP * 0.06)   # décolle du sol pour ignorer la pente
+	var hit := KinematicCollision3D.new()
+	if not test_move(lifted, motion, hit):
 		return
-	var raised := global_transform.translated(Vector3.UP * step_height)
+	if hit.get_normal().y > 0.7:
+		return  # pente marchable (< 45°) : pas une marche
 	if test_move(global_transform, Vector3.UP * step_height):
 		return  # plafond
+	var raised := global_transform.translated(Vector3.UP * step_height)
 	if test_move(raised, motion):
 		return  # vrai mur
+	if not test_move(raised.translated(motion), Vector3.DOWN * step_height):
+		return  # rien sur quoi se poser
 	global_position.y += step_height
 	apply_floor_snap()
+
+# --- Eau -------------------------------------------------------------------------
+
+func enter_water(key: String, level: float) -> void:
+	_waters[key] = level
+
+func exit_water(key: String) -> void:
+	_waters.erase(key)
+
+func water_level() -> float:
+	var best := -INF
+	for key in _waters:
+		best = maxf(best, _waters[key])
+	return best
 
 # --- Zones (quêtes) ----------------------------------------------------------------
 
@@ -110,4 +150,5 @@ func debug_state() -> Dictionary:
 		"speed": snappedf(Vector2(velocity.x, velocity.z).length(), 0.01),
 		"facing": snappedf(visual.rotation.y, 0.01),
 		"zone": current_zone,
+		"swimming": swimming,
 	}

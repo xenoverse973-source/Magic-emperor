@@ -22,6 +22,8 @@ func _ready() -> void:
 		return
 	out_dir = ProjectSettings.globalize_path("res://tests/output/%s" % scenario_name)
 	DirAccess.make_dir_recursive_absolute(out_dir)
+	for f in DirAccess.get_files_at(out_dir):   # repart d'un dossier propre
+		DirAccess.remove_absolute(out_dir + "/" + f)
 	# Empêche Godot d'importer les captures comme ressources du jeu.
 	var gi := ProjectSettings.globalize_path("res://tests/output/.gdignore")
 	if not FileAccess.file_exists(gi):
@@ -89,8 +91,10 @@ func view(from: Vector3, look_at_point: Vector3) -> void:
 
 ## Fait marcher le joueur jusqu'à `target` (x, z) en orientant la caméra.
 ## Renvoie false s'il reste bloqué ou n'arrive pas à temps.
-func walk_to(target: Vector3, sprint := true, max_frames := 1200, radius := 1.2) -> bool:
+func walk_to(target: Vector3, sprint := true, max_frames := -1, radius := 1.2) -> bool:
 	var p = player()
+	if max_frames < 0:
+		max_frames = int(Vector2(target.x - p.global_position.x, target.z - p.global_position.z).length() / 3.0 * 60.0) + 300
 	Input.action_press("move_forward")
 	if sprint:
 		Input.action_press("sprint")

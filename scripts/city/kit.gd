@@ -424,3 +424,260 @@ func weapon_rack(pos: Vector3, rot_y: float, parent: Node3D = null) -> void:
 		var shaft := cylinder(n, Vector3(x, 1.3, 0.0), 0.03, 0.03, 2.6, WOOD.lightened(0.2), 5)
 		shaft.rotation.x = 0.18
 		cylinder(n, Vector3(x, 2.65, -0.24), 0.0, 0.07, 0.35, Color(0.75, 0.75, 0.78), 5)
+
+# --- Formes organiques ---------------------------------------------------------
+
+## Ajoute un triangle orienté vers `nrm` (Godot : faces avant dans le sens horaire).
+static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, nrm: Vector3, col: Color) -> void:
+	if (b - a).cross(c - a).dot(nrm) > 0.0:
+		var tmp := b
+		b = c
+		c = tmp
+	for v in [a, b, c]:
+		st.set_color(col)
+		st.set_normal(nrm)
+		st.add_vertex(v)
+
+## Terrasse à contour libre : polygone (x, z) extrudé de `base` à `top`.
+func terrace(poly: PackedVector2Array, top: float, base: float, top_color: Color = PAVING, side_color: Color = STONE_DARK) -> Node3D:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var tris := Geometry2D.triangulate_polygon(poly)
+	for i in range(0, tris.size(), 3):
+		var a := poly[tris[i]]
+		var b := poly[tris[i + 1]]
+		var c := poly[tris[i + 2]]
+		_tri(st, Vector3(a.x, top, a.y), Vector3(b.x, top, b.y), Vector3(c.x, top, c.y), Vector3.UP, top_color)
+	var center := Vector2.ZERO
+	for p in poly:
+		center += p
+	center /= poly.size()
+	for i in poly.size():
+		var a := poly[i]
+		var b := poly[(i + 1) % poly.size()]
+		var e := (b - a).normalized()
+		var out := Vector2(e.y, -e.x)
+		if out.dot((a + b) * 0.5 - center) < 0:
+			out = -out
+		var nrm := Vector3(out.x, 0, out.y)
+		var a0 := Vector3(a.x, base, a.y)
+		var b0 := Vector3(b.x, base, b.y)
+		var a1 := Vector3(a.x, top, a.y)
+		var b1 := Vector3(b.x, top, b.y)
+		_tri(st, a0, b0, b1, nrm, side_color)
+		_tri(st, a0, b1, a1, nrm, side_color)
+		# Bandeau laqué sous le rebord.
+		var a2 := Vector3(a.x, top - 0.5, a.y) + nrm * 0.03
+		var b2 := Vector3(b.x, top - 0.5, b.y) + nrm * 0.03
+		var a3 := Vector3(a.x, top - 0.9, a.y) + nrm * 0.03
+		var b3 := Vector3(b.x, top - 0.9, b.y) + nrm * 0.03
+		_tri(st, a3, b3, b2, nrm, LACQUER)
+		_tri(st, a3, b2, a2, nrm, LACQUER)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 0.95
+	mi.material_override = m
+	root.add_child(mi)
+	mi.create_trimesh_collision()
+	return mi
+
+## Ruban plat (rue pavée, allée) le long d'une polyligne, sans collision.
+func ribbon(pts: PackedVector2Array, width: float, y: float, color: Color) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in pts.size() - 1:
+		var a := pts[i]
+		var b := pts[i + 1]
+		var ta := (pts[mini(i + 1, pts.size() - 1)] - pts[maxi(i - 1, 0)]).normalized()
+		var tb := (pts[mini(i + 2, pts.size() - 1)] - pts[i]).normalized()
+		var na := Vector2(-ta.y, ta.x) * width * 0.5
+		var nb := Vector2(-tb.y, tb.x) * width * 0.5
+		_tri(st, Vector3(a.x + na.x, y, a.y + na.y), Vector3(b.x + nb.x, y, b.y + nb.y), Vector3(b.x - nb.x, y, b.y - nb.y), Vector3.UP, color)
+		_tri(st, Vector3(a.x + na.x, y, a.y + na.y), Vector3(b.x - nb.x, y, b.y - nb.y), Vector3(a.x - na.x, y, a.y - na.y), Vector3.UP, color)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 0.95
+	mi.material_override = m
+	root.add_child(mi)
+
+## Lissage d'une polyligne (Catmull-Rom), pour des rues courbes.
+static func smooth(ctrl: Array, spacing := 3.0) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in ctrl.size() - 1:
+		var p0: Vector2 = ctrl[maxi(i - 1, 0)]
+		var p1: Vector2 = ctrl[i]
+		var p2: Vector2 = ctrl[i + 1]
+		var p3: Vector2 = ctrl[mini(i + 2, ctrl.size() - 1)]
+		var steps := int(p1.distance_to(p2) / spacing) + 1
+		for s in steps:
+			var t := float(s) / steps
+			var t2 := t * t
+			var t3 := t2 * t
+			out.append(0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3))
+	out.append(ctrl[ctrl.size() - 1])
+	return out
+
+# --- Garde, auberge, caserne ----------------------------------------------------
+
+## Poste de garde : abri ouvert, comptoir, brasero, râtelier, bannière.
+func guard_post(pos: Vector3, rot_y: float, parent: Node3D = null) -> Node3D:
+	var n := node(parent, pos, rot_y)
+	box(n, Vector3(0, 0.12, 0), Vector3(3.6, 0.25, 3.2), STONE)
+	for xs in [-1, 1]:
+		for zs in [-1, 1]:
+			cylinder(n, Vector3(xs * 1.5, 1.6, zs * 1.3), 0.12, 0.14, 2.8, LACQUER, 6, true)
+	box(n, Vector3(0, 0.75, 1.3), Vector3(2.6, 1.0, 0.25), WOOD)            # comptoir
+	box(n, Vector3(0, 1.3, -1.3), Vector3(3.0, 2.2, 0.2), WOOD.darkened(0.1))   # fond
+	roof(n, Vector3(0, 3.0, 0), 4.6, 4.2, 1.1, ROOF_TEAL, 0.35)
+	cylinder(n, Vector3(2.4, 0.45, 1.6), 0.35, 0.25, 0.9, STONE_DARK, 8, true)  # brasero
+	box(n, Vector3(2.4, 1.0, 1.6), Vector3(0.45, 0.3, 0.45), Color(1.0, 0.55, 0.15), false, true)
+	cylinder(n, Vector3(-2.3, 2.5, 1.5), 0.06, 0.06, 5.0, WOOD, 6)
+	banner(Vector3(-2.3, 4.8, 1.5), 0.0, 2.4, LACQUER, n)
+	weapon_rack(Vector3(0, 0.25, -0.8), 0.0, n)
+	return n
+
+func _lamp(parent: Node3D, pos: Vector3, energy := 1.2, rng := 9.0) -> void:
+	var l := OmniLight3D.new()
+	l.position = pos
+	l.light_color = Color(1.0, 0.72, 0.42)
+	l.light_energy = energy
+	l.omni_range = rng
+	parent.add_child(l)
+	box(parent, pos + Vector3(0, 0.3, 0), Vector3(0.45, 0.55, 0.45), Color(1.0, 0.75, 0.4), false, true)
+
+## Auberge sur deux niveaux, ENTIÈREMENT VISITABLE.
+## Rez-de-chaussée : taverne (comptoir, tables, âtre). Étage : couloir + 3 chambres.
+## Escalier intérieur le long du mur du fond. Façade/porte vers +Z local.
+## Repères locaux renvoyés en méta : "door", "stairs_bottom", "stairs_top", "rooms".
+func inn(pos: Vector3, rot_y: float, parent: Node3D = null) -> Node3D:
+	var n := node(parent, pos, rot_y)
+	var G := 0.3          # sol du rez-de-chaussée
+	var U := 4.6          # sol de l'étage
+	var TOP := 8.3        # haut des murs
+	box(n, Vector3(0, 0.15, 0.4), Vector3(17, 0.3, 13.6), STONE)
+	box(n, Vector3(0, G + 0.01, 0), Vector3(15.2, 0.02, 11.2), WOOD.lightened(0.18), false)   # parquet
+	# Murs extérieurs du rez-de-chaussée (porte en façade : x -1.2..1.2).
+	var gh := U - 0.3 - G
+	var gy := G + gh * 0.5
+	box(n, Vector3(-4.6, gy, 5.8), Vector3(6.8, gh, 0.4), PLASTER)
+	box(n, Vector3(4.6, gy, 5.8), Vector3(6.8, gh, 0.4), PLASTER)
+	box(n, Vector3(0, G + 3.4, 5.8), Vector3(2.4, gh - 3.1, 0.4), PLASTER)
+	box(n, Vector3(0, gy, -5.8), Vector3(16, gh, 0.4), PLASTER)
+	for xs in [-1, 1]:
+		box(n, Vector3(xs * 7.8, gy, 0), Vector3(0.4, gh, 12), PLASTER)
+	for xs in [-1, 1]:  # colonnes et fenêtres de façade
+		cylinder(n, Vector3(xs * 8.2, TOP * 0.5, 6.3), 0.25, 0.28, TOP, LACQUER, 8, true)
+		cylinder(n, Vector3(xs * 1.6, G + 1.6, 6.15), 0.18, 0.2, 3.2, LACQUER, 8, true)
+		box(n, Vector3(xs * 4.6, G + 2.0, 6.02), Vector3(2.0, 1.2, 0.06), GOLD.darkened(0.35), false)
+		box(n, Vector3(xs * 4.6, U + 1.6, 6.02), Vector3(2.0, 1.2, 0.06), GOLD.darkened(0.35), false)
+	box(n, Vector3(0, U + 0.1, 6.15), Vector3(16.6, 0.35, 0.5), LACQUER, false)              # bandeau d'étage
+	box(n, Vector3(0, G + 3.6, 6.25), Vector3(3.6, 0.9, 0.12), GOLD, false)                 # enseigne
+	# Plancher de l'étage, avec trémie d'escalier (x -5..3, z -5.6..-3.6).
+	var sy := U - 0.15
+	box(n, Vector3(0, sy, 1.0), Vector3(15.2, 0.3, 9.2), WOOD)
+	box(n, Vector3(-6.3, sy, -4.6), Vector3(2.6, 0.3, 2.0), WOOD)
+	box(n, Vector3(5.3, sy, -4.6), Vector3(4.6, 0.3, 2.0), WOOD)
+	stairs(Vector3(-5.0, G, -4.6), -PI * 0.5, 1.9, 8.0, U - G, n)
+	# Taverne : comptoir, tonneaux, tables, âtre.
+	box(n, Vector3(5.6, G + 0.55, 1.6), Vector3(1.0, 1.1, 5.0), WOOD.lightened(0.1))
+	box(n, Vector3(5.6, G + 1.12, 1.6), Vector3(1.2, 0.06, 5.2), WOOD.darkened(0.2), false)
+	for z in [0.0, 1.4, 2.8]:
+		cylinder(n, Vector3(7.1, G + 0.5, z), 0.4, 0.4, 1.0, WOOD.darkened(0.1), 10, true)
+	for t in [Vector2(-4.5, 3.0), Vector2(-1.0, 0.0), Vector2(2.0, 3.2), Vector2(-4.5, -0.6)]:
+		box(n, Vector3(t.x, G + 0.45, t.y), Vector3(1.4, 0.9, 0.9), WOOD)
+		for zs in [-1, 1]:
+			box(n, Vector3(t.x, G + 0.22, t.y + zs * 0.8), Vector3(1.4, 0.44, 0.35), WOOD.darkened(0.15), false)
+		cylinder(n, Vector3(t.x + 0.3, G + 1.0, t.y), 0.08, 0.1, 0.2, PLASTER, 6)
+	box(n, Vector3(6.4, G + 0.7, -3.9), Vector3(2.0, 1.4, 1.2), STONE_DARK)                 # âtre
+	box(n, Vector3(6.4, G + 0.6, -3.25), Vector3(1.0, 0.5, 0.1), Color(1.0, 0.5, 0.15), false, true)
+	_lamp(n, Vector3(-2.5, G + 3.0, 1.5))
+	_lamp(n, Vector3(3.0, G + 3.0, 1.5))
+	# Étage : couloir (z -3.6..-1.6), cloison avec 3 portes, 3 chambres.
+	var uh := TOP - U
+	var uy := U + uh * 0.5
+	box(n, Vector3(0, uy, 5.8), Vector3(16, uh, 0.4), PLASTER)
+	box(n, Vector3(0, uy, -5.8), Vector3(16, uh, 0.4), PLASTER)
+	for xs in [-1, 1]:
+		box(n, Vector3(xs * 7.8, uy, 0), Vector3(0.4, uh, 12), PLASTER)
+	var ch := 2.9
+	for seg in [[-7.6, -5.9], [-4.5, -0.7], [0.7, 4.5], [5.9, 7.6]]:
+		box(n, Vector3((seg[0] + seg[1]) * 0.5, U + ch * 0.5, -1.4), Vector3(seg[1] - seg[0], ch, 0.2), WOOD.lightened(0.25))
+	for x in [-2.6, 2.6]:
+		box(n, Vector3(x, U + ch * 0.5, 2.2), Vector3(0.2, ch, 6.8), WOOD.lightened(0.25))
+	var rooms := []
+	for x in [-5.2, 0.0, 5.2]:
+		box(n, Vector3(x + 0.8, U + 0.28, 3.8), Vector3(1.3, 0.55, 2.2), WOOD)            # lit
+		box(n, Vector3(x + 0.8, U + 0.6, 4.6), Vector3(1.1, 0.12, 0.5), PLASTER, false)   # oreiller
+		box(n, Vector3(x + 0.8, U + 0.58, 3.4), Vector3(1.32, 0.06, 1.4), CLOTH[int(x + 5.2) % CLOTH.size()], false)
+		box(n, Vector3(x - 1.4, U + 0.4, 4.4), Vector3(0.7, 0.8, 0.7), WOOD.darkened(0.1))   # coffre
+		rooms.append(Vector3(x, U, 1.5))
+	_lamp(n, Vector3(0, U + 2.6, -2.6), 0.9, 8.0)
+	for x in [-5.2, 5.2]:
+		_lamp(n, Vector3(x, U + 2.6, 2.5), 0.7, 6.0)
+	roof(n, Vector3(0, TOP, 0), 19.5, 15.5, 3.2, ROOF_RED, 1.4)
+	n.set_meta("door", Vector3(0, 0, 7.5))
+	n.set_meta("stairs_bottom", Vector3(-6.6, G, -4.6))
+	n.set_meta("stairs_top", Vector3(4.6, U, -4.6))
+	n.set_meta("corridor", Vector3(4.6, U, -2.6))
+	n.set_meta("rooms", rooms)
+	return n
+
+## Caserne : enceinte, portail, bâtiment des gardes, cour d'exercice,
+## et bloc PRISON visitable (couloir + 3 cellules à barreaux, une ouverte).
+## Portail vers +Z local. Repères en méta : "gate", "prison_door", "open_cell".
+func barracks(pos: Vector3, rot_y: float, parent: Node3D = null) -> Node3D:
+	var n := node(parent, pos, rot_y)
+	var hw := 15.0
+	var hd := 11.0
+	wall_line(Vector3(-hw, 0, -hd), Vector3(hw, 0, -hd), 4.0, n)
+	wall_line(Vector3(-hw, 0, -hd), Vector3(-hw, 0, hd), 4.0, n)
+	wall_line(Vector3(hw, 0, -hd), Vector3(hw, 0, hd), 4.0, n)
+	wall_line(Vector3(-hw, 0, hd), Vector3(-3.2, 0, hd), 4.0, n)
+	wall_line(Vector3(3.2, 0, hd), Vector3(hw, 0, hd), 4.0, n)
+	gateway(Vector3(0, 0, hd), 0.0, 5.4, 6.0, n)
+	box(n, Vector3(0, 0.02, 0), Vector3(29, 0.04, 21), SAND.darkened(0.08), false)
+	hall(Vector3(4, 0, -6.2), 0.0, 14, 5, 4.2, ROOF_TEAL, 2, n)                          # dortoir des gardes
+	for p in [Vector3(9, 0, 4), Vector3(11.5, 0, 6.5)]:
+		dummy(p, n)
+	weapon_rack(Vector3(13.5, 0, 2), -PI * 0.5, n)
+	guard_post(Vector3(5.5, 0, 8.2), 0.0, n)
+	# Bloc prison : x -13.5..-2.5, z 0.5..7.5. Porte en façade (+Z) à x -4.6.
+	var px := -8.0
+	var pz := 4.0
+	var G := 0.3
+	var H := 3.0
+	box(n, Vector3(px, 0.15, pz), Vector3(11.6, 0.3, 7.6), STONE)
+	box(n, Vector3(px, G + H * 0.5, pz - 3.5), Vector3(11, H, 0.4), STONE_DARK)          # fond
+	box(n, Vector3(px - 5.3, G + H * 0.5, pz), Vector3(0.4, H, 7), STONE_DARK)
+	box(n, Vector3(px + 5.3, G + H * 0.5, pz), Vector3(0.4, H, 7), STONE_DARK)
+	box(n, Vector3(-9.4, G + H * 0.5, pz + 3.5), Vector3(8.2, H, 0.4), STONE_DARK)       # façade gauche
+	box(n, Vector3(-3.0, G + H * 0.5, pz + 3.5), Vector3(1.4, H, 0.4), STONE_DARK)       # façade droite
+	box(n, Vector3(-4.6, G + H - 0.35, pz + 3.5), Vector3(1.8, 0.7, 0.4), STONE_DARK)    # linteau
+	box(n, Vector3(px, G + H + 0.15, pz), Vector3(11.4, 0.3, 7.4), STONE_DARK, false)    # plafond
+	roof(n, Vector3(px, G + H + 0.3, pz), 13.5, 9.5, 2.0, ROOF_TEAL, 0.6)
+	# Cellules (z 0.9..5) séparées par des murs ; barreaux à z = 5.
+	for x in [-9.8, -6.2]:
+		box(n, Vector3(x, G + H * 0.5, 2.7), Vector3(0.3, H, 3.8), STONE_DARK)
+	var bar_z := 4.9
+	var open := Vector2(-5.2, -4.0)    # porte de la cellule de droite, ouverte
+	for seg in [[-13.1, -9.95], [-9.65, -6.35], [-6.05, open.x], [open.y, -2.9]]:
+		collider(n, Vector3((seg[0] + seg[1]) * 0.5, G + 1.4, bar_z), Vector3(seg[1] - seg[0], 2.8, 0.15))
+		var x: float = seg[0] + 0.12
+		while x < seg[1]:
+			cylinder(n, Vector3(x, G + 1.4, bar_z), 0.035, 0.035, 2.8, Color(0.25, 0.25, 0.28), 5)
+			x += 0.24
+		box(n, Vector3((seg[0] + seg[1]) * 0.5, G + 2.75, bar_z), Vector3(seg[1] - seg[0], 0.1, 0.12), Color(0.25, 0.25, 0.28), false)
+	var door := box(n, Vector3(open.x - 0.1, G + 1.4, bar_z + 0.55), Vector3(0.1, 2.8, 1.2), Color(0.25, 0.25, 0.28), false)
+	door.rotation.y = 0.35
+	for x in [-11.5, -8.0, -4.6]:   # paillasses
+		box(n, Vector3(x, G + 0.15, 1.8), Vector3(1.6, 0.3, 1.0), SAND, false)
+	_lamp(n, Vector3(-8.0, G + 2.3, 6.2), 0.6, 7.0)
+	n.set_meta("gate", Vector3(0, 0, hd + 2.0))
+	n.set_meta("prison_door", Vector3(-4.6, 0, pz + 4.6))
+	n.set_meta("prison_corridor", Vector3(-4.6, G, 6.2))
+	n.set_meta("open_cell", Vector3(-4.6, G, 2.6))
+	return n

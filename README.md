@@ -12,18 +12,17 @@ il simule les touches, prend des captures et vérifie l'état du jeu.
 Résultats : `tests/output/<scenario>/` (captures + report.json).
 
 Scénarios actuels :
-- `movement` : déplacement, sprint, caméra, saut, rampe
-- `city_route` : parcours à pied de tous les lieux de quête, vérifie la zone détectée à chaque étape. Rapide sans rendu : `HEADLESS=1 tools/run_test.sh city_route`
-- `city_tour` : 8 captures des lieux de la ville
+- `movement` : déplacement, sprint, caméra, saut
+- `city_route` : grand parcours à pied (sans rendu : `HEADLESS=1 tools/run_test.sh city_route`) — ville, intérieurs de l'auberge et de la prison, domaine de l'Est, sommet, puis pont, lac (nage), traversée de la rivière à la nage, belvédère sur la colline. Vérifie la zone détectée à chaque étape.
+- `city_tour` : captures de la ville, des intérieurs et du monde
+- `snapshot` : chargement + statistiques (nombre de maisons…)
 
-## Ville (maquette)
-`scripts/city/kit.gd` = pièces réutilisables (toits courbés, halls, pagodes, escaliers, murailles…).
-`scripts/city/city.gd` = disposition de la ville sur 3 niveaux (y=0, 7, 15) dans une vallée :
-- Niveau 1, ville basse : Porte Sud, canal, **Place de la Fontaine** (centre), **Grand Marché** (à l'est de la place), quartier résidentiel (ouest)
-- Niveau 2, **Quartier des Nobles** : résidences à cour carrée ; à l'est le **Domaine de l'Est** (grand pavillon, étang, terrain d'entraînement des gardes, terrasse à thé en balcon sur la ville)
-- Niveau 3 : Palais du Clan
+## Monde (`scripts/world/world.gd`)
+Terrain 1,6 km × 1,6 km (cellules de 4 m, morceaux de 200 m avec collision). Tout ce qui est visible est accessible : collines, montagnes, rivière (creusée dans le terrain), lac. Le joueur nage dans l'eau (zones d'eau en groupe `water`).
+
+## Ville (`scripts/city/`)
+`kit.gd` : pièces réutilisables (toits courbés, halls, pagodes, escaliers, murailles, terrasses à contour libre, rues, étals, auberge visitable, caserne avec prison, postes de garde…).
+`city.gd` : disposition organique — les maisons se placent le long des rues courbes puis comblent les espaces (rectangles orientés, sans chevauchement).
 
 ### Zones nommées (pour les quêtes)
-Chaque lieu est une `Area3D` (groupe `zones`). Le joueur expose `current_zone`, `visited_zones` et le signal `zone_changed(zone_id)`.
-Identifiants : `ville_basse`, `porte_sud`, `place_fontaine`, `grand_marche`, `quartier_nobles`, `domaine_est`, `grand_pavillon`, `etang_est`, `terrain_entrainement`, `terrasse_the`, `palais` (voir `ZONES` dans city.gd).
-Les pièces seront remplacées par des modèles finaux sans changer la disposition.
+Area3D invisibles (groupe `zones`), elles peuvent se chevaucher : la plus petite l'emporte. Le joueur expose `current_zone`, `visited_zones` et le signal `zone_changed(zone_id)`. Liste dans `ZONES` (city.gd).

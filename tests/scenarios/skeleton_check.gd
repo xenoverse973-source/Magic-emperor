@@ -48,7 +48,12 @@ func run(t) -> void:
 	t.check(ch.state == "idle", "retour au repos à l'arrêt (état=%s)" % ch.state)
 	# Démembrement : le bras gauche se détache et tombe.
 	var rb: RigidBody3D = ch.detach("bras_gauche", Vector3(0, 3, 2))
-	t.check(rb != null and rb.get_child_count() > 3, "bras gauche détaché (%d pièces)" % (rb.get_child_count() if rb else 0))
+	var meshes := rb.find_children("*", "MeshInstance3D", true, false) if rb else []
+	var tris := 0
+	for m in meshes:
+		for si in m.mesh.get_surface_count():
+			tris += m.mesh.surface_get_array_index_len(si) / 3
+	t.check(rb != null and tris > 50, "bras gauche détaché (%d morceaux de maillage, %d triangles)" % [meshes.size(), tris])
 	var y0 := rb.global_position.y
 	await t.wait(90)
 	t.check(rb.global_position.y < y0 - 0.3, "le morceau tombe (%.2f -> %.2f)" % [y0, rb.global_position.y])

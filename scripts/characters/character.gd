@@ -347,6 +347,7 @@ func detach(cut: String, impulse := Vector3(0, 2, 0)) -> RigidBody3D:
 				count += 1
 			att.queue_free()
 			_attachments.erase(b)
+	count += _split_skinned(bones, rb)
 	var shape := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.09 if root_bone != "Head" else 0.13
@@ -369,6 +370,98 @@ func detach(cut: String, impulse := Vector3(0, 2, 0)) -> RigidBody3D:
 		_attachments[parent].add_child(m)
 		m.global_position = skeleton.global_transform * skeleton.get_bone_global_pose(bi).origin
 	return rb
+
+## Modèle importé (maillage à peau) : les triangles dont l'os dominant appartient au
+## morceau coupé sont retirés du corps et recopiés, figés dans la pose actuelle,
+## dans le morceau physique.
+func _split_skinned(bones: Array, rb: RigidBody3D) -> int:
+	var cut := {}
+	for b in bones:
+		cut[b] = true
+	var n := 0
+	for mi in find_children("*", "MeshInstance3D", true, false):
+		var skin: Skin = mi.skin
+		if skin == null or mi.mesh == null or not (mi.mesh is ArrayMesh):
+			continue
+		var bind_bone := PackedInt32Array()
+		var bind_mat := []
+		for k in skin.get_bind_count():
+			var bi := skin.get_bind_bone(k)
+			if bi < 0:
+				bi = skeleton.find_bone(skin.get_bind_name(k))
+			bind_bone.append(bi)
+			bind_mat.append(skeleton.get_bone_global_pose(maxi(bi, 0)) * skin.get_bind_pose(k))
+		var to_rb: Transform3D = rb.global_transform.affine_inverse() * skeleton.global_transform
+		var body := ArrayMesh.new()
+		var piece := ArrayMesh.new()
+		var src: ArrayMesh = mi.mesh
+		for si in src.get_surface_count():
+			var arr := src.surface_get_arrays(si)
+			var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var bw: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+			var ww: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+			var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+			var mat := src.surface_get_material(si)
+			if verts.is_empty() or bw.is_empty():
+				body.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+				body.surface_set_material(body.get_surface_count() - 1, mat)
+				continue
+			var per := bw.size() / verts.size()
+			# Os dominant de chaque sommet.
+			var in_cut := PackedByteArray()
+			in_cut.resize(verts.size())
+			for v in verts.size():
+				var best := 0
+				for j in range(1, per):
+					if ww[v * per + j] > ww[v * per + best]:
+						best = j
+				var b := bind_bone[bw[v * per + best]] if bw[v * per + best] < bind_bone.size() else -1
+				in_cut[v] = 1 if cut.has(b) else 0
+			var keep := PackedInt32Array()
+			var take := PackedInt32Array()
+			if idx.is_empty():
+				idx = PackedInt32Array(range(verts.size()))
+			for t in range(0, idx.size(), 3):
+				var c: int = in_cut[idx[t]] + in_cut[idx[t + 1]] + in_cut[idx[t + 2]]
+				if c >= 2:
+					take.append_array([idx[t], idx[t + 1], idx[t + 2]])
+				else:
+					keep.append_array([idx[t], idx[t + 1], idx[t + 2]])
+			var a_body := arr.duplicate()
+			a_body[Mesh.ARRAY_INDEX] = keep
+			var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0
+			body.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a_body, [], {}, flags)
+			body.surface_set_material(body.get_surface_count() - 1, mat)
+			if take.is_empty():
+				continue
+			# Morceau : sommets figés dans la pose actuelle (skinning sur le CPU).
+			var pv := PackedVector3Array()
+			pv.resize(verts.size())
+			for v in verts.size():
+				var acc := Vector3.ZERO
+				for j in per:
+					var w := ww[v * per + j]
+					if w > 0.0:
+						acc += (bind_mat[bw[v * per + j]] * verts[v]) * w
+				pv[v] = to_rb * acc
+			var a_piece := []
+			a_piece.resize(Mesh.ARRAY_MAX)
+			a_piece[Mesh.ARRAY_VERTEX] = pv
+			if arr[Mesh.ARRAY_TEX_UV] != null:
+				a_piece[Mesh.ARRAY_TEX_UV] = arr[Mesh.ARRAY_TEX_UV]
+			a_piece[Mesh.ARRAY_INDEX] = take
+			var st := SurfaceTool.new()
+			st.create_from_arrays(a_piece)
+			st.generate_normals()
+			piece.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, st.commit_to_arrays())
+			piece.surface_set_material(piece.get_surface_count() - 1, mat)
+		mi.mesh = body
+		if piece.get_surface_count() > 0:
+			var pm := MeshInstance3D.new()
+			pm.mesh = piece
+			rb.add_child(pm)
+			n += 1
+	return n
 
 # --- Corps provisoire original ---------------------------------------------------
 

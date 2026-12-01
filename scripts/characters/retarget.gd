@@ -1,0 +1,197 @@
+extends RefCounted
+## Reciblage d'animations : lit un fichier GLB animé (Higgsfield/Meshy, Mixamo…)
+## et recopie le MOUVEMENT sur le squelette commun du jeu (rig.gd).
+##
+## Principe : pour chaque os, on mesure de combien il a tourné par rapport à sa
+## pose de repos (en T), dans le repère du personnage, puis on applique la même
+## rotation à l'os correspondant de notre squelette (lui aussi en T). Les axes
+## locaux des deux squelettes peuvent être différents : seule la rotation « vue
+## du monde » est transférée. Le bassin reçoit aussi son déplacement vertical,
+## remis à l'échelle de la taille de notre personnage.
+
+const Rig := preload("res://scripts/characters/rig.gd")
+
+## Noms d'os courants (Meshy, Mixamo, Unreal, Blender…) -> profil humanoïde Godot.
+const ALIASES := {
+	"Hips": ["hips", "pelvis", "mixamorig:hips", "root_hips"],
+	"Spine": ["spine", "spine01", "spine_01", "mixamorig:spine"],
+	"Chest": ["chest", "spine1", "spine02", "spine_02", "mixamorig:spine1"],
+	"UpperChest": ["upperchest", "spine2", "spine03", "spine_03", "mixamorig:spine2"],
+	"Neck": ["neck", "neck01", "neck_01", "mixamorig:neck"],
+	"Head": ["head", "mixamorig:head"],
+	"LeftShoulder": ["leftshoulder", "shoulder_l", "clavicle_l", "l_clavicle", "mixamorig:leftshoulder"],
+	"LeftUpperArm": ["leftupperarm", "leftarm", "upperarm_l", "l_upperarm", "mixamorig:leftarm"],
+	"LeftLowerArm": ["leftlowerarm", "leftforearm", "lowerarm_l", "forearm_l", "l_forearm", "mixamorig:leftforearm"],
+	"LeftHand": ["lefthand", "hand_l", "l_hand", "mixamorig:lefthand"],
+	"RightShoulder": ["rightshoulder", "shoulder_r", "clavicle_r", "r_clavicle", "mixamorig:rightshoulder"],
+	"RightUpperArm": ["rightupperarm", "rightarm", "upperarm_r", "r_upperarm", "mixamorig:rightarm"],
+	"RightLowerArm": ["rightlowerarm", "rightforearm", "lowerarm_r", "forearm_r", "r_forearm", "mixamorig:rightforearm"],
+	"RightHand": ["righthand", "hand_r", "r_hand", "mixamorig:righthand"],
+	"LeftUpperLeg": ["leftupperleg", "leftupleg", "thigh_l", "l_thigh", "mixamorig:leftupleg"],
+	"LeftLowerLeg": ["leftlowerleg", "leftleg", "calf_l", "shin_l", "l_calf", "mixamorig:leftleg"],
+	"LeftFoot": ["leftfoot", "foot_l", "l_foot", "mixamorig:leftfoot"],
+	"LeftToes": ["lefttoes", "lefttoebase", "toe_l", "ball_l", "mixamorig:lefttoebase"],
+	"RightUpperLeg": ["rightupperleg", "rightupleg", "thigh_r", "r_thigh", "mixamorig:rightupleg"],
+	"RightLowerLeg": ["rightlowerleg", "rightleg", "calf_r", "shin_r", "r_calf", "mixamorig:rightleg"],
+	"RightFoot": ["rightfoot", "foot_r", "r_foot", "mixamorig:rightfoot"],
+	"RightToes": ["righttoes", "righttoebase", "toe_r", "ball_r", "mixamorig:righttoebase"],
+}
+## Doigts : mêmes noms côté Mixamo / profil (Thumb, Index, Middle, Ring, Little).
+const FINGERS := {"Thumb": ["thumb"], "Index": ["index"], "Middle": ["middle"], "Ring": ["ring"], "Little": ["pinky", "little"]}
+
+static func _norm(s: String) -> String:
+	var n := s.to_lower()
+	for pre in ["mixamorig", "armature", "def"]:
+		if n.begins_with(pre):
+			n = n.substr(pre.length())
+	for ch in [" ", ".", "-", "_", ":", "|"]:
+		n = n.replace(ch, "")
+	return n
+
+## Associe chaque os du profil à un os de la source (dictionnaire profil -> index source).
+static func map_bones(src: Skeleton3D) -> Dictionary:
+	var by_name := {}
+	for i in src.get_bone_count():
+		by_name[_norm(src.get_bone_name(i))] = i
+	var out := {}
+	for target in ALIASES:
+		var cands: Array = [_norm(target)] + ALIASES[target]
+		for c in cands:
+			c = _norm(c)
+			if by_name.has(c):
+				out[target] = by_name[c]
+				break
+	# Doigts : LeftIndexProximal / LeftHandIndex1 / index_01_l…
+	for side in ["Left", "Right"]:
+		for f in FINGERS:
+			var seg_names := ["Proximal", "Intermediate", "Distal"]
+			for k in 3:
+				var target: String = "%s%s%s" % [side, f, seg_names[k]]
+				if by_name.has(_norm(target)):
+					out[target] = by_name[_norm(target)]
+					continue
+				for alias in FINGERS[f]:
+					var s1 := _norm("%shand%s%d" % [side, alias, k + 1])          # Mixamo
+					var s2 := "%s_%02d_%s" % [alias, k + 1, side.substr(0, 1).to_lower()]  # Unreal
+					for cand in [s1, _norm(s2)]:
+						if by_name.has(cand):
+							out[target] = by_name[cand]
+	return out
+
+static func _rest_globals(sk: Skeleton3D) -> Array:
+	var g := []
+	g.resize(sk.get_bone_count())
+	for i in sk.get_bone_count():
+		var p := sk.get_bone_parent(i)
+		var r := sk.get_bone_rest(i)
+		g[i] = (g[p] * r) if p >= 0 else r
+	return g
+
+## Correction d'orientation : fait coïncider la source avec notre repère
+## (X = gauche du personnage, Y = haut, Z = avant).
+static func _facing_fix(src: Skeleton3D, map: Dictionary, rest: Array) -> Basis:
+	if not (map.has("LeftUpperLeg") and map.has("RightUpperLeg") and map.has("Head") and map.has("Hips")):
+		return Basis.IDENTITY
+	var left: Vector3 = rest[map["LeftUpperLeg"]].origin - rest[map["RightUpperLeg"]].origin
+	var up: Vector3 = rest[map["Head"]].origin - rest[map["Hips"]].origin
+	var x := left.normalized()
+	var y := (up - x * up.dot(x)).normalized()
+	var z := x.cross(y)
+	# Base source (x, y, z) -> base cible (X, Y, Z).
+	return Basis(x, y, z).transposed()
+
+## Échantillonne un clip et renvoie une Animation pour NOTRE squelette.
+## `skel_path` : chemin de piste vers le Skeleton3D, relatif au nœud racine de l'AnimationPlayer.
+static func convert(src_root: Node, clip: String, target: Skeleton3D, skel_path: String, fps := 30.0, in_place := true, loop := true) -> Animation:
+	var src: Skeleton3D = src_root.find_children("*", "Skeleton3D", true, false)[0]
+	var player: AnimationPlayer = src_root.find_children("*", "AnimationPlayer", true, false)[0]
+	var map := map_bones(src)
+	var srest := _rest_globals(src)
+	var trest := _rest_globals(target)
+	var C := _facing_fix(src, map, srest)
+	var Ci := C.inverse()
+	var a_src := player.get_animation(clip)
+	var anim := Animation.new()
+	anim.length = a_src.length
+	anim.loop_mode = Animation.LOOP_LINEAR if loop else Animation.LOOP_NONE
+	# Ordre parent -> enfant (pour _to_local).
+	var order := []
+	for i in target.get_bone_count():
+		var nm := target.get_bone_name(i)
+		if map.has(nm):
+			order.append(nm)
+	var tracks := {}
+	for nm in order:
+		var tr := anim.add_track(Animation.TYPE_ROTATION_3D)
+		anim.track_set_path(tr, "%s:%s" % [skel_path, nm])
+		tracks[nm] = tr
+	var hips_tr := anim.add_track(Animation.TYPE_POSITION_3D)
+	anim.track_set_path(hips_tr, "%s:Hips" % skel_path)
+	var th := target.find_bone("Hips")
+	var t_hips_rest := target.get_bone_rest(th).origin
+	var s_hips_h: float = absf((srest[map["Hips"]].origin).y) if map.has("Hips") else 1.0
+	var t_hips_h: float = trest[th].origin.y
+	var scale := t_hips_h / maxf(s_hips_h, 0.01)
+	player.play(clip)
+	var n := maxi(2, int(ceil(a_src.length * fps)) + 1)
+	var hips_offsets := []
+	var poses := []
+	for f in n:
+		var time := minf(a_src.length, f / fps)
+		player.seek(time, true)
+		src.force_update_all_bone_transforms() if src.has_method("force_update_all_bone_transforms") else null
+		var pose := {}
+		for nm in order:
+			var si: int = map[nm]
+			var g := src.get_bone_global_pose(si)
+			var d: Basis = g.basis.orthonormalized() * (srest[si].basis.orthonormalized()).inverse()
+			pose[nm] = C * d * Ci
+		poses.append([time, pose])
+		var off := Vector3.ZERO
+		if map.has("Hips"):
+			off = C * (src.get_bone_global_pose(map["Hips"]).origin - srest[map["Hips"]].origin) * scale
+		hips_offsets.append(off)
+	# Sur place : retire la dérive horizontale (le contrôleur gère le déplacement).
+	if in_place and hips_offsets.size() > 1:
+		var first: Vector3 = hips_offsets[0]
+		var last: Vector3 = hips_offsets[-1]
+		for k in hips_offsets.size():
+			var u := float(k) / (hips_offsets.size() - 1)
+			var drift := first.lerp(last, u)
+			hips_offsets[k] = Vector3(hips_offsets[k].x - drift.x, hips_offsets[k].y, hips_offsets[k].z - drift.z)
+	for k in poses.size():
+		var local := to_local(target, trest, poses[k][1])
+		for nm in local:
+			anim.rotation_track_insert_key(tracks[nm], poses[k][0], local[nm])
+		anim.position_track_insert_key(hips_tr, poses[k][0], t_hips_rest + hips_offsets[k])
+	return anim
+
+## Rotations absolues (repère personnage) -> rotations locales des os.
+static func to_local(sk: Skeleton3D, rest: Array, pose: Dictionary) -> Dictionary:
+	var out := {}
+	for bone in pose:
+		var i := sk.find_bone(bone)
+		if i < 0:
+			continue
+		var p := sk.get_bone_parent(i)
+		var Rp := Basis.IDENTITY
+		var a := p
+		while a >= 0:
+			var an := sk.get_bone_name(a)
+			if pose.has(an):
+				Rp = pose[an]
+				break
+			a = sk.get_bone_parent(a)
+		var P: Basis = rest[p].basis if p >= 0 else Basis.IDENTITY
+		var B := sk.get_bone_rest(i).basis
+		out[bone] = (P.inverse() * (Rp.inverse() * pose[bone]) * P * B).get_rotation_quaternion()
+	return out
+
+## Charge un GLB brut (hors import Godot) et renvoie sa scène.
+static func load_glb(path: String) -> Node:
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	var err := doc.append_from_file(ProjectSettings.globalize_path(path), state)
+	if err != OK:
+		return null
+	return doc.generate_scene(state)

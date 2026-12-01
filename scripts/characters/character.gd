@@ -214,7 +214,37 @@ func _build_animations() -> void:
 				a.rotation_track_insert_key(tracks[bone], t * a.length, pose[bone])
 			a.position_track_insert_key(pos_track, t * a.length, hips_rest + Vector3(0, raw["_hips_y"], 0))
 		lib.add_animation(name, a)
+	_load_mocap(lib, skel_path)
 	anim.add_animation_library("", lib)
+
+## Animations reciblées (Higgsfield/Meshy…) : remplacent les procédurales du même nom.
+## Voir tools/anim/clips/LISEZMOI.md.
+const MOCAP_DIR := "res://assets/animations"
+var mocap := []
+
+func _load_mocap(lib: AnimationLibrary, skel_path: String) -> void:
+	var dir := DirAccess.open(MOCAP_DIR)
+	if dir == null:
+		return
+	for f in dir.get_files():
+		f = f.trim_suffix(".remap")
+		if not f.ends_with(".res"):
+			continue
+		var a: Animation = load(MOCAP_DIR + "/" + f)
+		if a == null:
+			continue
+		a = a.duplicate()
+		for tr in a.get_track_count():
+			var path := String(a.track_get_path(tr))
+			a.track_set_path(tr, skel_path + ":" + path.get_slice(":", 1))
+			# Os absents du modèle (modèle importé incomplet) : piste ignorée.
+			if skeleton.find_bone(path.get_slice(":", 1)) < 0:
+				a.track_set_enabled(tr, false)
+		var nm := f.get_basename()
+		if lib.has_animation(nm):
+			lib.remove_animation(nm)
+		lib.add_animation(nm, a)
+		mocap.append(nm)
 
 func play(name: String, blend := 0.2) -> void:
 	if anim and anim.current_animation != name:

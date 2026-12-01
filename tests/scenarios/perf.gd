@@ -1,0 +1,15 @@
+extends RefCounted
+func run(t) -> void:
+	await t.wait(10)
+	var crowd = t.get_tree().current_scene.get_node("City/Crowd")
+	var t0 := Time.get_ticks_msec()
+	await t.wait(300)
+	t.log_line("avec PNJ : %.1f ms / image" % ((Time.get_ticks_msec() - t0) / 300.0))
+	crowd.set_process(false)
+	t0 = Time.get_ticks_msec()
+	await t.wait(300)
+	t.log_line("sans PNJ : %.1f ms / image" % ((Time.get_ticks_msec() - t0) / 300.0))
+	Input.action_press("move_forward"); Input.action_press("sprint")
+	t0 = Time.get_ticks_msec()
+	await t.wait(300)
+	t.log_line("joueur qui court, sans PNJ : %.1f ms / image" % ((Time.get_ticks_msec() - t0) / 300.0))

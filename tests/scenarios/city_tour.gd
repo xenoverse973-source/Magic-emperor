@@ -1,30 +1,33 @@
 extends RefCounted
-## Visite caméra : captures de la ville, des intérieurs et du monde ouvert.
+## Visite caméra : captures de Windgaze, de ses intérieurs et de ses abords.
 
 func run(t) -> void:
-	await t.wait(10)
+	await t.wait(20)
 	var root = t.get_tree().current_scene
 	var city = root.get_node("City")
 	var world = root.get_node("World")
-	var inn: Node3D = city.inn_node
-	var bar: Node3D = city.barracks_node
-	var bridge: Vector3 = world.get_meta("bridge_center")
+	var mill: Vector3 = city.get_meta("mill")
+	var fall: Vector3 = world.get_meta("waterfall_foot")
+	var dock: Vector3 = world.get_meta("docks")
 	var views := [
-		["01_porte_sud_depuis_le_pont", Vector3(4, 16, 190), Vector3(0, 5, 70)],
-		["02_place_fontaine", Vector3(-10, 6, 52), Vector3(2, 1, 28)],
-		["03_rue_du_marche", Vector3(8, 6, 32), Vector3(45, 0, 8)],
-		["03b_ruelles_ouest", Vector3(-30, 14, 70), Vector3(-60, 0, 40)],
-		["03c_rue_principale", Vector3(0, 3, 112), Vector3(0, 2, 60)],
-		["04_vue_aerienne", Vector3(150, 140, 210), Vector3(0, 0, 0)],
-		["05_domaine_est", Vector3(18, 24, -8), Vector3(52, 10, -52)],
-		["06_terrasse_the_vue", Vector3(52, 10.5, -4.0), Vector3(5, 0, 40)],
-		["07_auberge_taverne", inn.to_global(Vector3(4.5, 2.4, 4.8)), inn.to_global(Vector3(-4, 1.0, -3))],
-		["08_auberge_chambre", inn.to_global(Vector3(-5.2, 6.6, -1.0)), inn.to_global(Vector3(-4.6, 4.8, 4.0))],
-		["09_caserne_prison", bar.to_global(Vector3(-3.6, 2.3, 6.8)), bar.to_global(Vector3(-11, 0.8, 2.0))],
-		["10_vers_le_lac", Vector3(-40, 40, 140), Vector3(-205, -3, 285)],
-		["11_montagnes_nord", Vector3(10, 34, -62), Vector3(120, 80, -520)],
-		["12_pont_riviere", bridge + Vector3(30, 10, 25), bridge],
+		["01_porte_sud", Vector3(10, 28, 310), Vector3(0, 6, 150)],
+		["02_avenue_marche", Vector3(3, 5, 150), Vector3(0, 3, 70)],
+		["03_place_fontaine", Vector3(-20, 9, 74), Vector3(0, 1, 40)],
+		["04_vue_aerienne", Vector3(270, 250, 340), Vector3(0, 0, -10)],
+		["05_canal_pont_rouge", Vector3(22, 7, 148), Vector3(0, 1, 165)],
+		["06_moulin_artisans", mill + Vector3(18, 12, 24), mill],
+		["07_forge", city.shops["forge"].to_global(Vector3(4.5, 2.8, 4.2)), city.shops["forge"].to_global(Vector3(-3, 0.8, -3))],
+		["08_alchimiste", city.shops["alchimiste"].to_global(Vector3(4.5, 2.8, 4.2)), city.shops["alchimiste"].to_global(Vector3(-2, 0.8, -2))],
+		["09_soigneur", city.shops["soigneur"].to_global(Vector3(3.5, 2.6, 4.2)), city.shops["soigneur"].to_global(Vector3(0, 1.8, -4.6))],
+		["10_belvedere_vue", Vector3(-90, 13.5, -46), Vector3(-30, 0, 70)],
+		["11_pavillon_du_dragon", Vector3(95, 32, -62), Vector3(150, 20, -128)],
+		["12_domaine_des_cai", Vector3(0, 42, -138), Vector3(0, 30, -212)],
+		["13_terrasse_the_vue", Vector3(172, 13.5, -24), Vector3(60, 0, 90)],
+		["14_cascade", fall + Vector3(50, 18, 45), fall + Vector3(-10, 14, -10)],
+		["15_quais", dock + Vector3(-25, 14, 35), dock],
+		["16_vers_le_lac", Vector3(-150, 70, 300), Vector3(-345, -5, 455)],
 	]
 	for v in views:
 		await t.view(v[1], v[2])
+		await t.wait(3)
 		await t.shot(v[0])

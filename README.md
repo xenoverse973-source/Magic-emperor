@@ -13,16 +13,21 @@ Résultats : `tests/output/<scenario>/` (captures + report.json).
 
 Scénarios actuels :
 - `movement` : déplacement, sprint, caméra, saut
-- `city_route` : grand parcours à pied (sans rendu : `HEADLESS=1 tools/run_test.sh city_route`) — ville, intérieurs de l'auberge et de la prison, domaine de l'Est, sommet, puis pont, lac (nage), traversée de la rivière à la nage, belvédère sur la colline. Vérifie la zone détectée à chaque étape.
-- `city_tour` : captures de la ville, des intérieurs et du monde
-- `snapshot` : chargement + statistiques (nombre de maisons…)
+- `city_route` : grand parcours à pied de Windgaze et de ses abords (sans rendu : `HEADLESS=1 tools/run_test.sh city_route`, ~2 min) — boutiques, auberges, prison, moulin, partie haute, Pavillon du Dragon, cour des Luo, domaine des Cai, quais, rivière, lac, champs, cascade ; chute dans le canal et sortie en se hissant.
+- `crowd_check` : les PNJ en mouvement restent dans les rues et franchissent les ponts
+- `city_tour` : 16 captures (ville, intérieurs, abords)
+- `snapshot` / `perf` : chargement, statistiques, coût par image
+
+## Plan partagé (`scripts/world/layout.gd`)
+Murs, rues, canal, terrasses, rivière, lac… utilisés à la fois par le monde et par la ville.
 
 ## Monde (`scripts/world/world.gd`)
-Terrain 1,6 km × 1,6 km (cellules de 4 m, morceaux de 200 m avec collision). Tout ce qui est visible est accessible : collines, montagnes, rivière (creusée dans le terrain), lac. Le joueur nage dans l'eau (zones d'eau en groupe `water`).
+Terrain 2,4 km × 2,4 km (cellules de 4 m, morceaux de 200 m avec collision) : collines, montagnes, falaise et cascade, rivière, canal, lac, champs, quais, pont. Tout ce qui est visible est accessible. Nage ; on se hisse hors de l'eau sur un rebord.
 
-## Ville (`scripts/city/`)
-`kit.gd` : pièces réutilisables (toits courbés, halls, pagodes, escaliers, murailles, terrasses à contour libre, rues, étals, auberge visitable, caserne avec prison, postes de garde…).
-`city.gd` : disposition organique — les maisons se placent le long des rues courbes puis comblent les espaces (rectangles orientés, sans chevauchement).
+## Ville de Windgaze (`scripts/city/`)
+- `kit.gd` : pièces réutilisables (toits courbés, halls, pagodes, escaliers, murailles, terrasses à contour libre, rues, étals, boutiques visitables, auberge, caserne/prison, ponts rouges, moulin, dragon de faîte, porte fortifiée…)
+- `city.gd` : ville basse populaire (place, marché, boutiques, artisans, potagers, canal), partie haute des nobles (jardins, belvédères, Pavillon du Dragon des Long, cour des Luo), sommet (domaine des Cai). Maisons placées de façon organique le long des rues.
+- `crowd.gd` : foule de PNJ (passants, marchands, gardes, artisans, nobles) — sans collision pour l'instant.
 
 ### Zones nommées (pour les quêtes)
 Area3D invisibles (groupe `zones`), elles peuvent se chevaucher : la plus petite l'emporte. Le joueur expose `current_zone`, `visited_zones` et le signal `zone_changed(zone_id)`. Liste dans `ZONES` (city.gd).

@@ -1,122 +1,115 @@
 extends Node3D
-## Ville (maquette), disposition ORGANIQUE.
+## La ville (maquette), d'après la carte de référence. Plan : scripts/world/layout.gd.
 ##
-## Les rues sont des courbes ; les maisons se placent automatiquement le long
-## des rues (tournées vers elles, tailles et orientations variées), puis
-## comblent les espaces libres. Le quartier populaire, le marché et la place
-## se mélangent sans frontière visible.
+## Ville basse (quartier populaire) : avenue sud bordée d'étals, Place de la
+##   Fontaine au centre, boutiques visitables autour de la place (commerce
+##   général, alchimiste, soigneur, taverne) et auberges, artisans à l'ouest
+##   (forge visitable, ateliers qui fument, moulin à eau), champs au nord-ouest,
+##   maisons serrées partout ailleurs, canal avec quais et ponts rouges, caserne.
+## Partie haute (nobles) : résidences, jardins (cerisiers, saules, bassins),
+##   belvédères ; à l'est le PAVILLON DU DRAGON (famille Long, Long Jiu).
+## Sommet : DOMAINE DES CAI, qui domine la ville.
 ##
-##   Ville basse (y=0) : Porte Sud, Place de la Fontaine (0, 30), rue du marché
-##     vers l'est, Auberge (taverne + chambres), Caserne avec prison, postes de garde.
-##   Quartier des Nobles (y=7) : résidences à cour carrée et, à l'est, le
-##     DOMAINE DE L'EST — la famille la plus puissante : grand pavillon sur podium
-##     (le plus haut de la ville), étang, terrain d'entraînement, terrasse à thé.
-##   Sommet (y=15) : pavillon modeste.
-##
-## Les ZONES (Area3D invisibles) servent uniquement aux quêtes : le jeu sait où
-## est le joueur. Elles peuvent se chevaucher ; la plus petite l'emporte.
+## Les ZONES (Area3D invisibles) servent aux quêtes : la plus petite l'emporte.
 
 const Kit := preload("res://scripts/city/kit.gd")
-
-const MID_Y := 7.0
-const UP_Y := 15.0
-const BASE_Y := -2.5
-const FOUNTAIN := Vector3(0, 0, 30)
-
-const WALL := [
-	Vector2(8, 122), Vector2(46, 118), Vector2(78, 102), Vector2(96, 66), Vector2(100, 28),
-	Vector2(90, -8), Vector2(84, -40), Vector2(78, -80), Vector2(60, -108), Vector2(25, -118),
-	Vector2(-25, -118), Vector2(-60, -106), Vector2(-80, -78), Vector2(-86, -36), Vector2(-92, -6),
-	Vector2(-100, 30), Vector2(-94, 70), Vector2(-74, 104), Vector2(-40, 120), Vector2(-8, 122),
-]
-const GATE_Z := 122.0
-const NOBLE := [
-	Vector2(-80, -10), Vector2(-58, -16), Vector2(-34, -12), Vector2(-14, -18), Vector2(14, -18),
-	Vector2(30, -10), Vector2(48, -3), Vector2(66, -12), Vector2(81, -16), Vector2(80, -40),
-	Vector2(76, -80), Vector2(58, -106), Vector2(25, -115), Vector2(-25, -115), Vector2(-58, -104),
-	Vector2(-78, -78), Vector2(-82, -36),
-]
-const NOBLE_FRONT := 9   # les 9 premiers sommets forment le rebord avant (côté ville)
-const SUMMIT := [
-	Vector2(-20, -62), Vector2(0, -58.5), Vector2(20, -62), Vector2(26, -80),
-	Vector2(18, -97), Vector2(-18, -97), Vector2(-26, -80),
-]
-## Rues de la ville basse : [points de contrôle, largeur].
-const STREETS := [
-	[[Vector2(0, 124), Vector2(-3, 104), Vector2(3, 84), Vector2(-2, 64), Vector2(0, 45)], 7.0],   # rue principale
-	[[Vector2(0, 15), Vector2(-3, 8), Vector2(0, -2)], 7.0],                                        # vers le grand escalier
-	[[Vector2(13, 26), Vector2(24, 20), Vector2(36, 22), Vector2(48, 14), Vector2(58, 2), Vector2(70, -4), Vector2(84, 4)], 6.0],  # rue du marché
-	[[Vector2(-12, 38), Vector2(-28, 46), Vector2(-48, 46), Vector2(-70, 36), Vector2(-88, 30)], 4.0],
-	[[Vector2(-10, 18), Vector2(-22, 8), Vector2(-42, 2), Vector2(-66, -2)], 4.0],
-	[[Vector2(-2, 84), Vector2(-24, 80), Vector2(-46, 86), Vector2(-70, 80)], 4.0],
-	[[Vector2(3, 52), Vector2(16, 46), Vector2(22, 36), Vector2(24, 26)], 4.0],
-	[[Vector2(2, 90), Vector2(16, 89), Vector2(26, 88)], 4.0],                                       # ruelle de la caserne
-	[[Vector2(-48, 46), Vector2(-44, 24), Vector2(-42, 2)], 3.5],
-	[[Vector2(36, 22), Vector2(46, 34), Vector2(62, 40), Vector2(80, 52)], 3.5],
-	[[Vector2(-2, 104), Vector2(-26, 100), Vector2(-50, 104), Vector2(-66, 96)], 4.0],
-	[[Vector2(3, 76), Vector2(18, 70), Vector2(24, 60)], 3.5],
-	[[Vector2(62, 40), Vector2(68, 62), Vector2(78, 76)], 3.5],
-	[[Vector2(-70, 80), Vector2(-72, 58), Vector2(-70, 36)], 3.5],
-]
+const L := preload("res://scripts/world/layout.gd")
 
 const ZONES := {
 	"ville_basse": "Ville basse",
 	"porte_sud": "Porte Sud",
+	"avenue_marche": "Avenue du marché",
 	"place_fontaine": "Place de la Fontaine",
-	"grand_marche": "Grand Marché",
+	"commerce_general": "Commerce général",
+	"alchimiste": "Alchimiste",
+	"soigneur": "Soigneur",
+	"forgeron": "Forgeron",
+	"taverne": "Taverne",
 	"auberge": "Auberge",
-	"auberge_taverne": "Taverne de l'auberge",
+	"auberge_taverne": "Salle de l'auberge",
 	"auberge_chambres": "Chambres de l'auberge",
+	"auberge_sud": "Auberge des remparts",
+	"quartier_artisans": "Quartier des artisans",
+	"moulin": "Moulin à eau",
+	"champs_ville": "Potagers",
+	"canal": "Canal",
 	"caserne": "Caserne",
 	"caserne_prison": "Prison de la caserne",
 	"quartier_nobles": "Quartier des Nobles",
-	"domaine_est": "Domaine de l'Est",
-	"grand_pavillon": "Grand Pavillon",
-	"etang_est": "Étang du Domaine",
-	"terrain_entrainement": "Terrain d'entraînement des gardes",
+	"jardins_nobles": "Jardins des Nobles",
+	"belvedere": "Belvédère",
+	"pavillon_dragon": "Pavillon du Dragon",
+	"pavillon_dragon_salle": "Grande salle du Pavillon du Dragon",
+	"etang_dragon": "Étang du Dragon",
+	"terrain_entrainement": "Terrain d'entraînement",
+	"cour_luo": "Cour des Luo",
 	"terrasse_the": "Terrasse à thé",
-	"pavillon_sommet": "Pavillon du Sommet",
+	"domaine_cai": "Domaine des Cai",
 	"riviere": "Rivière",
 	"lac": "Lac",
+	"bassin_cascade": "Bassin de la cascade",
+	"quais": "Quais",
+	"champs": "Champs",
 }
 
 var k
 var rng := RandomNumberGenerator.new()
-var _occ: Array = []          # emprises réservées : rectangles orientés [centre, axe x, axe z, demi-x, demi-z]
-var _streets: Array = []      # [PackedVector2Array lissée, largeur]
+var _occ: Array = []        # emprises : [centre, axe x, axe z, demi-x, demi-z]
+var _streets: Array = []    # [PackedVector2Array, largeur]
+var _canal := PackedVector2Array()
+var _wall := PackedVector2Array(L.WALL)
+var _upper := PackedVector2Array(L.UPPER)
+var bridges: Array = []     # ponts du canal (pour les PNJ)
+var shops := {}             # kind -> Node3D
 var inn_node: Node3D
+var inn2_node: Node3D
 var barracks_node: Node3D
+var mill_wheel: Node3D
+var dragon_hall: Node3D
+var luo_court: Node3D
+var house_count := 0
+var stalls: Array = []      # positions des étals (marchands)
+var _rej := {}
 
 func _ready() -> void:
 	seed(7)
 	rng.seed = 2024
 	k = Kit.new(self)
-	for s in STREETS:
-		_streets.append([Kit.smooth(s[0]), s[1]])
+	for s in L.STREETS:
+		_streets.append([L.smooth(s[0]), s[1]])
+	_canal = L.smooth(L.CANAL, 3.0)
 	_ramparts()
 	_terraces()
-	_landmarks_lower()
+	_streets_and_canal()
+	_plaza_and_shops()
 	_market()
+	_artisans_and_fields()
+	_barracks_and_inns()
 	_organic_houses()
 	_street_life()
 	_noble_quarter()
-	_east_estate()
-	_summit()
+	_dragon_pavilion()
+	_cai_domain()
 	_zones()
+	var crowd := Node3D.new()
+	crowd.name = "Crowd"
+	crowd.set_script(preload("res://scripts/city/crowd.gd"))
+	add_child(crowd)
+	crowd.setup(self)
 
-# --- Géométrie utilitaire ---------------------------------------------------------
+func _process(delta: float) -> void:
+	if mill_wheel:
+		mill_wheel.rotate_x(-0.6 * delta)
 
-func _poly(a: Array) -> PackedVector2Array:
-	return PackedVector2Array(a)
+# --- Géométrie ------------------------------------------------------------------------
 
-func _dist_poly_edges(c: Vector2, poly: Array) -> float:
+func _dist_poly_edges(c: Vector2, poly: PackedVector2Array) -> float:
 	var best := INF
 	for i in poly.size():
 		var q := Geometry2D.get_closest_point_to_segment(c, poly[i], poly[(i + 1) % poly.size()])
 		best = minf(best, c.distance_to(q))
 	return best
 
-## Distance au bord de rue le plus proche (négatif = sur la chaussée).
 func _street_clearance(c: Vector2) -> float:
 	var best := INF
 	for s in _streets:
@@ -124,6 +117,12 @@ func _street_clearance(c: Vector2) -> float:
 		for i in pts.size() - 1:
 			var q := Geometry2D.get_closest_point_to_segment(c, pts[i], pts[i + 1])
 			best = minf(best, c.distance_to(q) - s[1] * 0.5)
+	return best
+
+func _canal_dist(c: Vector2) -> float:
+	var best := INF
+	for i in _canal.size() - 1:
+		best = minf(best, c.distance_to(Geometry2D.get_closest_point_to_segment(c, _canal[i], _canal[i + 1])))
 	return best
 
 func _nearest_street_point(c: Vector2) -> Vector2:
@@ -138,13 +137,20 @@ func _nearest_street_point(c: Vector2) -> Vector2:
 				bp = q
 	return bp
 
+func _face_street(c: Vector2) -> float:
+	var f := (_nearest_street_point(c) - c).normalized()
+	return atan2(f.x, f.y)
+
+func _face_point(c: Vector2, target: Vector2) -> float:
+	var f := (target - c).normalized()
+	return atan2(f.x, f.y)
+
 func _reserve(c: Vector2, r: float) -> void:
 	_occ.append([c, Vector2(1, 0), Vector2(0, 1), r * 0.9, r * 0.9])
 
 func _reserve_rect(c: Vector2, rot: float, sx: float, sz: float) -> void:
 	_occ.append([c, Vector2(cos(rot), -sin(rot)), Vector2(sin(rot), cos(rot)), sx * 0.5, sz * 0.5])
 
-## Deux rectangles orientés se chevauchent-ils (marge comprise) ? Test des axes séparateurs.
 func _overlaps(a: Array, b: Array, margin: float) -> bool:
 	var d: Vector2 = b[0] - a[0]
 	for axis in [a[1], a[2], b[1], b[2]]:
@@ -154,79 +160,91 @@ func _overlaps(a: Array, b: Array, margin: float) -> bool:
 			return false
 	return true
 
-## Emplacement libre pour un bâtiment rectangulaire (emprise sx * sz, tourné de rot) ?
-## Vérifie les coins et milieux de côtés contre les rues, les murs et la terrasse,
-## et le chevauchement (avec marge) contre les emprises déjà posées.
+## Bâtiment rectangulaire posable dans la ville basse ?
 func _free_rect(c: Vector2, rot: float, sx: float, sz: float, margin: float, gap := 0.5) -> bool:
-	var ax := Vector2(cos(rot), -sin(rot))    # axe x local
-	var az := Vector2(sin(rot), cos(rot))     # axe z local (façade)
+	var ax := Vector2(cos(rot), -sin(rot))
+	var az := Vector2(sin(rot), cos(rot))
 	var me := [c, ax, az, sx * 0.5, sz * 0.5]
 	for o in _occ:
 		if _overlaps(me, o, margin):
 			_rej["occupé"] = _rej.get("occupé", 0) + 1
 			return false
-	var wall := _poly(WALL)
-	var noble := _poly(NOBLE)
 	for u in [-0.5, 0.0, 0.5]:
 		for v in [-0.5, 0.0, 0.5]:
 			var p: Vector2 = c + ax * sx * u + az * sz * v
-			if not Geometry2D.is_point_in_polygon(p, wall) or _dist_poly_edges(p, WALL) < 3.0:
+			if not Geometry2D.is_point_in_polygon(p, _wall) or _dist_poly_edges(p, _wall) < 3.5:
 				_rej["mur"] = _rej.get("mur", 0) + 1
 				return false
-			if Geometry2D.is_point_in_polygon(p, noble) or _dist_poly_edges(p, NOBLE) < 1.0:
+			if Geometry2D.is_point_in_polygon(p, _upper) or _dist_poly_edges(p, _upper) < 1.5:
 				_rej["terrasse"] = _rej.get("terrasse", 0) + 1
 				return false
-			if p.y > GATE_Z - 4.0 or _street_clearance(p) < gap:
+			if _street_clearance(p) < gap:
 				_rej["rue"] = _rej.get("rue", 0) + 1
+				return false
+			if _canal_dist(p) < L.CANAL_HW + 10.0:
+				_rej["canal"] = _rej.get("canal", 0) + 1
 				return false
 	return true
 
-## Emplacement libre dans la ville basse pour un objet de rayon r ?
-func _free_lower(c: Vector2, r: float, street_gap := 0.6) -> bool:
-	if not Geometry2D.is_point_in_polygon(c, _poly(WALL)) or _dist_poly_edges(c, WALL) < r + 3.0:
-		return false
-	if Geometry2D.is_point_in_polygon(c, _poly(NOBLE)) or _dist_poly_edges(c, NOBLE) < r + 1.0:
-		return false
-	if c.y > GATE_Z - 4.0 - r:
-		return false
-	if _street_clearance(c) < r + street_gap:
-		return false
-	var me := [c, Vector2(1, 0), Vector2(0, 1), r * 0.9, r * 0.9]
-	for o in _occ:
-		if _overlaps(me, o, 0.2):
-			return false
-	return true
+## Réserve un passage libre devant la porte d'un bâtiment visitable.
+func _reserve_door(b: Node3D, depth := 7.0) -> void:
+	var front: Vector3 = b.to_global(Vector3(0, 0, 7.0 + depth * 0.5))
+	_reserve_rect(Vector2(front.x, front.z), b.rotation.y, 4.5, depth)
 
-# --- Enceinte et terrasses ----------------------------------------------------------
+func _free_small(c: Vector2, r: float, street_gap := 0.6) -> bool:
+	return _free_rect(c, 0.0, r * 2.0, r * 2.0, 0.2, street_gap)
+
+# --- Enceinte, terrasses -------------------------------------------------------------------
 
 func _ramparts() -> void:
-	for i in WALL.size():
-		var a: Vector2 = WALL[i]
-		var b: Vector2 = WALL[(i + 1) % WALL.size()]
-		if a == Vector2(-8, GATE_Z) and b == Vector2(8, GATE_Z):
-			continue  # porte
-		var h := 11.5 if minf(a.y, b.y) > -15.0 else 13.5
-		k.rampart(Vector3(a.x, BASE_Y, a.y), Vector3(b.x, BASE_Y, b.y), h)
-		k.tower(Vector3(a.x, BASE_Y, a.y), 6.5, h + 3.0)
-	k.box(null, Vector3(0, 8.0, GATE_Z), Vector3(18, 2.0, 4.0), Kit.STONE_DARK)
-	k.hall(Vector3(0, 9.0, GATE_Z), 0.0, 14, 3.5, 3.6, Kit.ROOF_RED)
-	for x in [-9.5, 9.5]:
-		k.banner(Vector3(x, 8.6, GATE_Z + 2.3), 0.0, 5.0, Kit.LACQUER)
+	for i in L.WALL.size():
+		var a: Vector2 = L.WALL[i]
+		var b: Vector2 = L.WALL[(i + 1) % L.WALL.size()]
+		var h := 12.0 if minf(a.y, b.y) > -40.0 else 16.0
+		k.tower(Vector3(a.x, -2.5, a.y), 8.0, h + 4.0)
+		if a == Vector2(-10, L.GATE_Z) and b == Vector2(10, L.GATE_Z):
+			continue
+		# Ouvertures (grilles d'eau) là où le canal traverse le mur.
+		var cuts := []
+		for j in _canal.size() - 1:
+			var hit = Geometry2D.segment_intersects_segment(a, b, _canal[j], _canal[j + 1])
+			if hit != null:
+				cuts.append(a.distance_to(hit))
+		var dir := (b - a).normalized()
+		var start := 0.0
+		cuts.sort()
+		for cd in cuts:
+			var cdist: float = cd
+			var p0: Vector2 = a + dir * start
+			var p1: Vector2 = a + dir * (cdist - 8.0)
+			k.rampart(Vector3(p0.x, -2.5, p0.y), Vector3(p1.x, -2.5, p1.y), h)
+			var mid: Vector2 = a + dir * cdist
+			var arch: Node3D = k.box(null, Vector3(mid.x, h - 2.5 - 1.5, mid.y), Vector3(4.0, 3.0, 16.4), Kit.STONE_DARK)
+			arch.rotation.y = atan2(dir.x, dir.y)
+			start = cdist + 8.0
+		var pe: Vector2 = a + dir * start
+		k.rampart(Vector3(pe.x, -2.5, pe.y), Vector3(b.x, -2.5, b.y), h)
+	# Porte sud.
+	k.gatehouse(Vector3(0, -0.01, L.GATE_Z), 0.0, 22.0, 11.0)
 
 func _terraces() -> void:
-	k.terrace(_poly(NOBLE), MID_Y, BASE_Y)
-	k.terrace(_poly(SUMMIT), UP_Y, MID_Y - 0.5, Kit.STONE)
-	# Balustrades sur les rebords visibles (ouvertures pour les escaliers).
-	_balustrade_edges(NOBLE, NOBLE_FRONT - 1, MID_Y, 7.0, Vector2(0, -18))
-	_balustrade_edges(SUMMIT, SUMMIT.size(), UP_Y, 4.8, Vector2(0, -58.5))
-	# Escaliers monumentaux.
-	k.stairs(Vector3(0, 0, -2.0), 0.0, 12.0, 16.0, MID_Y)
-	k.stairs(Vector3(0, MID_Y, -42.0), 0.0, 8.0, 17.0, UP_Y - MID_Y)
-	k.gateway(Vector3(0, 0, 3.5), 0.0, 9.0, 7.0)
+	k.terrace(_upper, L.UPPER_Y, -3.0)
+	k.terrace(PackedVector2Array(L.SUMMIT), L.SUMMIT_Y, L.UPPER_Y - 0.5, Kit.STONE)
+	_balustrade_edges(L.UPPER, L.UPPER_FRONT_EDGES, L.UPPER_Y, 8.5, Vector2(0, -54))
+	_balustrade_edges(L.SUMMIT, L.SUMMIT.size(), L.SUMMIT_Y, 7.5, Vector2(0, -166))
+	var su: Array = L.STAIRS_UP
+	k.stairs(su[0], 0.0, su[1], su[2], su[3])
+	var ss: Array = L.STAIRS_SUMMIT
+	k.stairs(ss[0], 0.0, ss[1], ss[2], ss[3])
+	k.gateway(Vector3(0, 0, -24), 0.0, 13.0, 8.0)
+	for xs in [-1, 1]:
+		k.guard_post(Vector3(xs * 13.0, 0, -20), -xs * PI * 0.5)
+		k.guard_post(Vector3(xs * 12.0, L.UPPER_Y, -73), -xs * PI * 0.5)
+	_reserve_rect(Vector2(0, -16), 0.0, 22.0, 30.0)     # portique + gardes
+	_reserve_rect(Vector2(0, -42), 0.0, 20.0, 28.0)     # grand escalier
 
-## Balustrade le long des `count` premières arêtes du polygone, avec une
-## ouverture de demi-largeur `gap` (en x) là où l'arête passe près de `opening`.
 func _balustrade_edges(poly: Array, count: int, y: float, gap: float, opening: Vector2) -> void:
+	var pp := PackedVector2Array(poly)
 	for i in mini(count, poly.size()):
 		var a: Vector2 = poly[i]
 		var b: Vector2 = poly[(i + 1) % poly.size()]
@@ -245,68 +263,195 @@ func _balustrade_edges(poly: Array, count: int, y: float, gap: float, opening: V
 			var r: Vector2 = sg[1]
 			var dir := (r - p).normalized()
 			var inward := Vector2(-dir.y, dir.x) * 0.4
-			if not Geometry2D.is_point_in_polygon((p + r) * 0.5 + inward, _poly(poly)):
+			if not Geometry2D.is_point_in_polygon((p + r) * 0.5 + inward, pp):
 				inward = -inward
 			k.balustrade(Vector3(p.x + inward.x, y, p.y + inward.y), Vector3(r.x + inward.x, y, r.y + inward.y))
 
-# --- Ville basse : lieux importants ------------------------------------------------
+# --- Rues, canal, quais, ponts -------------------------------------------------------
 
-func _landmarks_lower() -> void:
+func _streets_and_canal() -> void:
 	for s in _streets:
 		k.ribbon(s[0], s[1], 0.03, Kit.PAVING.darkened(0.06))
-	# Place de la Fontaine.
-	k.fountain(FOUNTAIN, 5.0)
-	_reserve(Vector2(FOUNTAIN.x, FOUNTAIN.z), 15.5)
-	for i in 7:
-		var a := TAU * i / 7.0 + 0.4
-		k.lantern_post(FOUNTAIN + Vector3(cos(a) * 13.5, 0, sin(a) * 13.5))
-	for i in 3:
-		var a := TAU * i / 3.0 + 1.0
-		var b: Node3D = k.box(null, FOUNTAIN + Vector3(cos(a) * 9.5, 0.25, sin(a) * 9.5), Vector3(3.0, 0.5, 0.8), Kit.WOOD)
-		b.rotation.y = -a + PI * 0.5
-	# Auberge (porte tournée vers la place).
-	inn_node = k.inn(Vector3(-25, 0, 27), PI * 0.5 + 0.06)
-	_reserve_rect(Vector2(-25, 27), PI * 0.5 + 0.06, 18.0, 15.0)
-	# Caserne avec prison (portail vers la rue principale, à l'ouest).
-	barracks_node = k.barracks(Vector3(42, 0, 88), -PI * 0.5 + 0.12)
-	_reserve_rect(Vector2(42, 88), -PI * 0.5 + 0.12, 31.0, 26.0)
-	# Postes de garde : porte, place, pied du grand escalier.
-	for gp in [[Vector3(-11, 0, GATE_Z - 7), PI * 0.5], [Vector3(11, 0, GATE_Z - 7), -PI * 0.5],
-			[Vector3(14, 0, 40), atan2(-14.0, -10.0)], [Vector3(-11, 0, 2), PI * 0.5], [Vector3(11, 0, 2), -PI * 0.5]]:
-		k.guard_post(gp[0], gp[1])
-		_reserve(Vector2(gp[0].x, gp[0].z), 3.2)
-	_reserve_rect(Vector2(0, -6), 0.0, 16.0, 22.0)   # escalier + portique
-
-## Marché : étals le long de la rue du marché, des deux côtés, irréguliers.
-func _market() -> void:
-	var s: PackedVector2Array = _streets[2][0]
-	var w: float = _streets[2][1]
-	var acc := 0.0
-	var next := 2.0
-	var ci := 0
-	for i in s.size() - 1:
-		acc += s[i].distance_to(s[i + 1])
-		if acc < next:
+	# Quais de pierre le long du canal (dans les murs) : couvrent la tranchée.
+	var hw := L.CANAL_HW
+	for i in range(0, _canal.size() - 1, 2):
+		var a := _canal[i]
+		var b := _canal[mini(i + 2, _canal.size() - 1)]
+		var mid := (a + b) * 0.5
+		if not Geometry2D.is_point_in_polygon(mid, _wall) or _dist_poly_edges(mid, _wall) < 4.0:
 			continue
-		next = acc + rng.randf_range(4.2, 5.5)
-		var t := (s[mini(i + 1, s.size() - 1)] - s[maxi(i - 1, 0)]).normalized()
+		var t := (b - a).normalized()
 		var nrm := Vector2(-t.y, t.x)
 		for side in [-1, 1]:
-			if rng.randf() < 0.18:
-				continue
-			var c: Vector2 = s[i] + nrm * side * (w * 0.5 + 1.9 + rng.randf_range(0.0, 0.6))
-			if not _free_lower(c, 2.0, 0.3):
+			var c: Vector2 = mid + nrm * side * (hw + 4.5)
+			var q: Node3D = k.box(null, Vector3(c.x, -1.5, c.y), Vector3(9.0, 3.0, a.distance_to(b) + 1.2), Kit.STONE)
+			q.rotation.y = atan2(t.x, t.y)
+			var cap: Node3D = k.box(null, Vector3(mid.x + nrm.x * side * (hw + 0.3), 0.15, mid.y + nrm.y * side * (hw + 0.3)), Vector3(0.6, 0.3, a.distance_to(b) + 1.2), Kit.STONE_DARK, false)
+			cap.rotation.y = atan2(t.x, t.y)
+	# Ponts rouges : là où une rue croise le canal.
+	for s in _streets:
+		var pts: PackedVector2Array = s[0]
+		for i in pts.size() - 1:
+			for j in _canal.size() - 1:
+				var hit = Geometry2D.segment_intersects_segment(pts[i], pts[i + 1], _canal[j], _canal[j + 1])
+				if hit == null:
+					continue
+				var dup := false
+				for br in bridges:
+					if br[0].distance_to(hit) < 4.0:
+						dup = true
+				if dup:
+					continue
+				var dir := (pts[i + 1] - pts[i]).normalized()
+				var cdir := (_canal[j + 1] - _canal[j]).normalized()
+				var span := (hw * 2.0 + 2.0) / maxf(absf(dir.cross(cdir)), 0.5)
+				bridges.append(k.canal_bridge(hit, dir, s[1] + 0.6, span))
+	for br in bridges:
+		_reserve(br[0], br[2])
+
+# --- Place, boutiques ---------------------------------------------------------------
+
+func _plaza_and_shops() -> void:
+	var F := L.FOUNTAIN
+	k.cylinder(null, Vector3(F.x, 0.02, F.z), L.PLAZA_R, L.PLAZA_R, 0.04, Kit.PAVING.lightened(0.04), 48)
+	k.fountain(F, 6.0)
+	_reserve(Vector2(F.x, F.z), L.PLAZA_R + 1.0)
+	# Lanternes de part et d'autre de chaque façade (laissent les portes libres).
+	for i in 8:
+		for d in [-12.0, 12.0]:
+			var a := deg_to_rad(22.5 + 45.0 * i + d)
+			k.lantern_post(F + Vector3(cos(a) * (L.PLAZA_R - 2.0), 0, sin(a) * (L.PLAZA_R - 2.0)))
+	# Bâtiments entre les rues rayonnantes (tous les 45°) : boutiques visitables.
+	var ring := [
+		[deg_to_rad(-22.5), "commerce"], [deg_to_rad(202.5), "alchimiste"],
+		[deg_to_rad(157.5), "soigneur"], [deg_to_rad(247.5), "taverne"],
+	]
+	for r in ring:
+		var a: float = r[0]
+		var c := Vector2(F.x, F.z) + Vector2(cos(a), sin(a)) * (L.PLAZA_R + 9.0)
+		var rot := _face_point(c, Vector2(F.x, F.z))
+		shops[r[1]] = k.shop(Vector3(c.x, 0, c.y), rot, r[1])
+		_reserve_rect(c, rot, 14.0, 13.0)
+	# Auberge principale, porte sur la place.
+	var a2 := deg_to_rad(22.5)
+	var ic := Vector2(F.x, F.z) + Vector2(cos(a2), sin(a2)) * (L.PLAZA_R + 11.0)
+	var irot := _face_point(ic, Vector2(F.x, F.z))
+	inn_node = k.inn(Vector3(ic.x, 0, ic.y), irot)
+	_reserve_rect(ic, irot, 18.0, 16.0)
+	# Maisons à étage aux autres angles de la place.
+	for deg in [67.5, 112.5, 292.5]:
+		var a3 := deg_to_rad(deg)
+		var c3 := Vector2(F.x, F.z) + Vector2(cos(a3), sin(a3)) * (L.PLAZA_R + 9.0)
+		var rot3 := _face_point(c3, Vector2(F.x, F.z))
+		k.hall(Vector3(c3.x, 0, c3.y), rot3, 10, 7, 4.5, Kit.ROOF_SLATE, 2)
+		_reserve_rect(c3, rot3, 12.4, 9.4)
+
+## Étals : le long de l'avenue (entre la place et le canal) et autour de la place.
+func _market() -> void:
+	var s: PackedVector2Array = _streets[0][0]
+	var w: float = _streets[0][1]
+	var ci := 0
+	var acc := 0.0
+	for i in s.size() - 1:
+		acc += s[i].distance_to(s[i + 1])
+		if acc < 4.6:
+			continue
+		acc = 0.0
+		if s[i].y < 72.0 or s[i].y > 155.0:
+			continue
+		var t := (s[i + 1] - s[i]).normalized()
+		var nrm := Vector2(-t.y, t.x)
+		for side in [-1, 1]:
+			var c: Vector2 = s[i] + nrm * side * (w * 0.5 + 2.0)
+			if not _free_small(c, 1.9, 0.2):
 				continue
 			var face: Vector2 = -nrm * side
-			k.stall(Vector3(c.x, 0, c.y), atan2(face.x, face.y) + rng.randf_range(-0.15, 0.15), Kit.CLOTH[ci % Kit.CLOTH.size()])
+			k.stall(Vector3(c.x, 0, c.y), atan2(face.x, face.y), Kit.CLOTH[ci % Kit.CLOTH.size()])
+			stalls.append(Vector3(c.x, 0, c.y) + Vector3(-face.x, 0, -face.y) * 1.4)
 			ci += 1
-			_reserve(c, 2.2)
-	k.pavilion(Vector3(40, 0, 6), 0.4, 9.0, 6.0, 4.0, Kit.ROOF_RED)   # halle couverte
-	_reserve_rect(Vector2(40, 6), 0.4, 11.0, 8.0)
+			_reserve(c, 2.1)
+	# Étals en arc sur le pourtour de la place (laissent libres les rues).
+	var F := L.FOUNTAIN
+	for i in 32:
+		if i % 4 == 2:
+			continue   # passage devant chaque boutique / auberge
+		var a := TAU * i / 32.0
+		var c := Vector2(F.x, F.z) + Vector2(cos(a), sin(a)) * (L.PLAZA_R - 6.0)
+		if _street_clearance(c) < 3.0:
+			continue
+		var rot := _face_point(c, Vector2(F.x, F.z))
+		k.stall(Vector3(c.x, 0, c.y), rot, Kit.CLOTH[i % Kit.CLOTH.size()])
+		stalls.append(Vector3(c.x, 0, c.y) - Vector3(sin(rot), 0, cos(rot)) * 1.4)
 
-## Maisons placées le long des rues puis en remplissage.
+## Artisans à l'ouest (forge visitable + ateliers), moulin sur le canal, potagers.
+func _artisans_and_fields() -> void:
+	var forge_c := Vector2(-150, 56)
+	var frot := PI   # façade vers la grande rue ouest
+	shops["forge"] = k.shop(Vector3(forge_c.x, 0, forge_c.y), frot, "forge")
+	_reserve_rect(forge_c, frot, 14.0, 13.0)
+	_reserve_door(shops["forge"], 4.0)
+	for c in [Vector2(-178, 72), Vector2(-128, 140), Vector2(-160, 150), Vector2(-190, 132), Vector2(-136, 82)]:
+		var rot := _face_street(c)
+		if _free_rect(c, rot, 11.4, 8.4, 0.6):
+			k.workshop(Vector3(c.x, 0, c.y), rot)
+			_reserve_rect(c, rot, 11.4, 8.4)
+	# Moulin à eau au bord du canal : on cherche une place libre près de (-123, 30).
+	var mi := 0
+	for i in _canal.size():
+		if _canal[i].distance_to(Vector2(-123, 30)) < _canal[mi].distance_to(Vector2(-123, 30)):
+			mi = i
+	var mc := Vector2.ZERO
+	var mrot := 0.0
+	var found := false
+	for di in range(0, 40):
+		for sgn in [1, -1]:
+			var ci: int = clampi(mi + di * sgn, 1, _canal.size() - 2)
+			var t := (_canal[ci + 1] - _canal[ci - 1]).normalized()
+			for side in [1, -1]:
+				var nrm: Vector2 = Vector2(-t.y, t.x) * side      # pointe à l'opposé du canal
+				var c: Vector2 = _canal[ci] + nrm * (L.CANAL_HW + 7.5)
+				var rot := atan2(nrm.y, -nrm.x)                  # roue (+X local) face au canal
+				var ok := true
+				for o in _occ:
+					if _overlaps([c, Vector2(cos(rot), -sin(rot)), Vector2(sin(rot), cos(rot)), 6.0, 5.5], o, 0.8):
+						ok = false
+						break
+				var sc := _street_clearance(c)
+				if ok and sc > 7.0 and sc < 14.0 and Geometry2D.is_point_in_polygon(c, _wall):
+					mc = c
+					mrot = rot
+					found = true
+					break
+			if found: break
+		if found: break
+	var mill: Node3D = k.watermill(Vector3(mc.x, 0, mc.y), mrot)
+	mill_wheel = mill.get_meta("wheel")
+	_reserve_rect(mc, mrot, 12.0, 11.0)
+	set_meta("mill", Vector3(mc.x, 0, mc.y))
+	# Potagers des cultivateurs (nord-ouest).
+	var crops := [Color(0.45, 0.62, 0.22), Color(0.86, 0.72, 0.30), Color(0.55, 0.66, 0.28)]
+	for c in [Vector2(-212, 64), Vector2(-212, 86), Vector2(-188, 86)]:
+		var n: Node3D = k.node(null, Vector3(c.x, 0, c.y), 0.05)
+		for row in range(-8, 9, 2):
+			k.box(n, Vector3(0, 0.22, row), Vector3(18, 0.45, 0.9), crops[rng.randi() % 3], false)
+		_reserve_rect(c, 0.05, 20.0, 19.0)
+	set_meta("garden", Vector3(-212, 0, 75))
+
+func _barracks_and_inns() -> void:
+	barracks_node = k.barracks(Vector3(180, 0, 136), -PI * 0.5)
+	_reserve_rect(Vector2(180, 136), -PI * 0.5, 31.0, 26.0)
+	var c2 := Vector2(-120, 210)
+	inn2_node = k.inn(Vector3(c2.x, 0, c2.y), PI)
+	_reserve_rect(c2, PI, 18.0, 16.0)
+	_reserve_door(inn2_node, 6.0)
+	for gp in [[Vector3(-16, 0, L.GATE_Z - 12), PI * 0.5], [Vector3(16, 0, L.GATE_Z - 12), -PI * 0.5],
+			[Vector3(-12, 0, 160), PI * 0.5]]:
+		k.guard_post(gp[0], gp[1])
+		_reserve(Vector2(gp[0].x, gp[0].z), 3.3)
+
+## Maisons le long des rues, puis remplissage (ruelles naturelles).
 func _organic_houses() -> void:
-	var roofs := [Kit.ROOF_RED, Kit.ROOF_TEAL, Color(0.36, 0.30, 0.30), Kit.ROOF_RED.darkened(0.15)]
+	var roofs := [Kit.ROOF_SLATE, Kit.ROOF_SLATE.lightened(0.08), Kit.ROOF_RED, Kit.ROOF_TEAL, Color(0.30, 0.30, 0.34)]
 	for s in _streets:
 		var pts: PackedVector2Array = s[0]
 		var w: float = s[1]
@@ -324,149 +469,193 @@ func _organic_houses() -> void:
 				var hd := rng.randf_range(5.0, 7.0)
 				var c: Vector2 = pts[i] + nrm * side * (w * 0.5 + (hd + 2.4) * 0.5 + 0.4 + rng.randf_range(0.0, 1.0))
 				var face: Vector2 = -nrm * side
-				var rot := atan2(face.x, face.y) + rng.randf_range(-0.12, 0.12)
+				var rot := atan2(face.x, face.y) + rng.randf_range(-0.1, 0.1)
 				if not _free_rect(c, rot, hw + 2.4, hd + 2.4, 0.6, 0.2):
 					continue
 				_house(c, rot, hw, hd, roofs)
 				_reserve_rect(c, rot, hw + 2.4, hd + 2.4)
-	# Remplissage des espaces restants (ruelles naturelles entre les maisons).
-	for attempt in 2500:
-		var c := Vector2(rng.randf_range(-100, 100), rng.randf_range(-14, 120))
+	for attempt in 6000:
+		var c := Vector2(rng.randf_range(-235, 235), rng.randf_range(-40, 235))
 		var hw := rng.randf_range(5.0, 8.5)
 		var hd := rng.randf_range(4.5, 6.5)
-		var face := (_nearest_street_point(c) - c).normalized()
-		var rot := atan2(face.x, face.y) + rng.randf_range(-0.3, 0.3)
+		var rot := _face_street(c) + rng.randf_range(-0.3, 0.3)
 		if not _free_rect(c, rot, hw + 2.4, hd + 2.4, 1.6, 1.2):
-			continue   # marge 1,6 m : ruelles étroites entre les maisons
+			continue
 		_house(c, rot, hw, hd, roofs)
 		_reserve_rect(c, rot, hw + 2.4, hd + 2.4)
-
-var house_count := 0
-var _rej := {}   # statistiques de rejet du placement (diagnostic)
 
 func _house(c: Vector2, rot: float, hw: float, hd: float, roofs: Array) -> void:
 	house_count += 1
 	var tiers := 2 if rng.randf() < 0.3 else 1
-	var h := rng.randf_range(3.6, 4.6)
-	k.hall(Vector3(c.x, 0, c.y), rot, hw, hd, h, roofs[rng.randi() % roofs.size()], tiers)
+	k.hall(Vector3(c.x, 0, c.y), rot, hw, hd, rng.randf_range(3.6, 4.6), roofs[rng.randi() % roofs.size()], tiers)
 
-## Lanternes, arbres et caisses dans les espaces libres.
 func _street_life() -> void:
-	for si in [0, 1, 2, 3, 4]:
+	for si in [0, 1, 2, 3, 4, 5, 6, 7, 8]:
 		var pts: PackedVector2Array = _streets[si][0]
 		var w: float = _streets[si][1]
 		var acc := 0.0
 		var side := 1
 		for i in pts.size() - 1:
 			acc += pts[i].distance_to(pts[i + 1])
-			if acc < 12.0:
+			if acc < 14.0:
 				continue
 			acc = 0.0
 			side = -side
 			var t := (pts[i + 1] - pts[i]).normalized()
 			var c := pts[i] + Vector2(-t.y, t.x) * side * (w * 0.5 + 0.7)
-			if _free_lower(c, 0.6, -2.0):
+			if _free_small(c, 0.5, -2.0):
 				k.lantern_post(Vector3(c.x, 0, c.y))
 				_reserve(c, 0.8)
-	var leaf := [Color(0.85, 0.62, 0.20), Color(0.42, 0.58, 0.26), Color(0.70, 0.40, 0.20)]
-	for attempt in 160:
-		var c := Vector2(rng.randf_range(-100, 100), rng.randf_range(-14, 120))
-		if _free_lower(c, 2.2, 0.8):
-			k.tree_round(Vector3(c.x, 0, c.y), rng.randf_range(0.8, 1.2), leaf[rng.randi() % 3])
+	for attempt in 500:
+		var c := Vector2(rng.randf_range(-235, 235), rng.randf_range(-40, 235))
+		if _free_small(c, 2.2, 0.8):
+			var roll := rng.randf()
+			if roll < 0.35:
+				k.tree_cherry(Vector3(c.x, 0, c.y), rng.randf_range(0.8, 1.2))
+			elif roll < 0.55:
+				k.tree_willow(Vector3(c.x, 0, c.y), rng.randf_range(0.8, 1.1))
+			else:
+				k.tree_round(Vector3(c.x, 0, c.y), rng.randf_range(0.8, 1.2), Color(0.42, 0.58, 0.26))
 			_reserve(c, 2.4)
+	# Saules le long des quais.
+	for i in range(6, _canal.size() - 6, 9):
+		var t := (_canal[i + 1] - _canal[i - 1]).normalized()
+		var c := _canal[i] + Vector2(-t.y, t.x) * (L.CANAL_HW + 7.5) * (1 if i % 2 == 0 else -1)
+		if Geometry2D.is_point_in_polygon(c, _wall) and _street_clearance(c) > 2.0:
+			var ok := true
+			for br in bridges:
+				if br[0].distance_to(c) < br[2] + 3.0:
+					ok = false
+			if ok:
+				k.tree_willow(Vector3(c.x, 0, c.y), 0.9)
 
-# --- Quartier des Nobles ------------------------------------------------------------
+# --- Partie haute : nobles ------------------------------------------------------------
 
 func _noble_quarter() -> void:
-	var y := MID_Y + 0.03
-	k.ribbon(Kit.smooth([Vector2(0, -19), Vector2(-2, -30), Vector2(0, -41)]), 6.0, y, Kit.STONE)
-	k.ribbon(Kit.smooth([Vector2(-2, -26), Vector2(-16, -48), Vector2(-26, -54), Vector2(-44, -54)]), 4.5, y, Kit.STONE)
-	k.ribbon(Kit.smooth([Vector2(2, -29), Vector2(12, -38), Vector2(22, -40)]), 5.0, y, Kit.STONE)
-	for z in [-22.0, -28.0, -34.0]:
+	var y := L.UPPER_Y
+	for lane in L.UPPER_LANES:
+		k.ribbon(L.smooth(lane[0]), lane[1], y + 0.03, Kit.STONE)
+	for z in range(-62, -132, -8):
 		for xs in [-1, 1]:
-			k.tree_tall(Vector3(xs * 6.5 - 1.5, MID_Y, z), 1.0, Color(0.30, 0.48, 0.28))
-	for c in [[Vector3(-34, MID_Y, -36), 0.12, 22, 18, Kit.ROOF_RED], [Vector3(-62, MID_Y, -42), -0.15, 18, 20, Kit.ROOF_TEAL],
-			[Vector3(-40, MID_Y, -68), 0.08, 20, 18, Kit.ROOF_TEAL], [Vector3(-60, MID_Y, -88), -0.1, 16, 16, Kit.ROOF_RED],
-			[Vector3(-38, MID_Y, -100), 0.05, 16, 12, Kit.ROOF_RED], [Vector3(36, MID_Y, -90), -0.1, 20, 16, Kit.ROOF_TEAL],
-			[Vector3(60, MID_Y, -88), 0.1, 12, 12, Kit.ROOF_RED]]:
+			k.tree_tall(Vector3(xs * 7.5, y, z), 1.0, Color(0.30, 0.48, 0.28))
+	k.gateway(Vector3(0, y, -100), 0.0, 10.0, 8.0)
+	var compounds := [
+		[Vector3(-45, y, -118), 0.06, 26, 22, Kit.ROOF_RED], [Vector3(-100, y, -120), -0.05, 26, 22, Kit.ROOF_SLATE],
+		[Vector3(-155, y, -118), 0.08, 24, 22, Kit.ROOF_TEAL], [Vector3(-205, y, -150), -0.1, 20, 20, Kit.ROOF_RED],
+		[Vector3(-120, y, -175), 0.04, 24, 20, Kit.ROOF_SLATE], [Vector3(-160, y, -180), -0.06, 20, 18, Kit.ROOF_TEAL],
+		[Vector3(-55, y, -150), 0.0, 22, 16, Kit.ROOF_RED], [Vector3(36, y, -120), 0.05, 24, 22, Kit.ROOF_SLATE],
+		[Vector3(-200, y, -100), 0.12, 18, 18, Kit.ROOF_SLATE],
+	]
+	for c in compounds:
 		k.compound(c[0], c[1], c[2], c[3], c[4])
-	for p in [Vector3(-14, MID_Y, -24), Vector3(-50, MID_Y, -24), Vector3(-20, MID_Y, -64), Vector3(-70, MID_Y, -62)]:
-		k.tree_round(p, 1.1, Color(0.85, 0.60, 0.22))
-	for xs in [-1, 1]:
-		k.guard_post(Vector3(xs * 7.5, MID_Y, -37.5), -xs * PI * 0.5)
+	# Jardins : bassins, cerisiers, saules, entre la promenade et les résidences.
+	k.pond(Vector3(-75, y, -98), Vector2(16, 9))
+	k.pond(Vector3(-160, y, -76), Vector2(14, 8))
+	k.pavilion(Vector3(-75, y, -106), 0.0, 4.0, 3.5, 3.0, Kit.ROOF_RED)
+	for p in [Vector3(-30, y, -70), Vector3(-90, y, -70), Vector3(-130, y, -66), Vector3(-200, y, -70), Vector3(30, y, -70), Vector3(-45, y, -94), Vector3(-110, y, -98)]:
+		k.tree_cherry(p, rng.randf_range(1.0, 1.3))
+	for p in [Vector3(-60, y, -76), Vector3(-175, y, -68), Vector3(48, y, -96)]:
+		k.tree_willow(p, 1.0)
+	# Belvédères au bord de la terrasse : vues sur la ville basse.
+	for b in [Vector3(-150, y, -52), Vector3(-90, y, -48), Vector3(40, y, -56)]:
+		k.pavilion(b, 0.0, 4.5, 4.5, 3.2, Kit.ROOF_TEAL)
+	set_meta("belvedere", Vector3(-90, y, -48))
 
-## Domaine de l'Est : le lieu le plus imposant de la ville.
-func _east_estate() -> void:
-	var y := MID_Y
-	k.wall_line(Vector3(22, y, -14), Vector3(22, y, -36), 3.6)
-	k.wall_line(Vector3(22, y, -44), Vector3(22, y, -72), 3.6)
-	k.wall_line(Vector3(22, y, -72), Vector3(79, y, -72), 3.6)
-	k.gateway(Vector3(22, y, -40), PI * 0.5, 6.5, 7.0)
-	for z in [-34.0, -46.0]:
-		k.guard_post(Vector3(17, y, z), -PI * 0.5)
-	# Podium + grand pavillon à trois niveaux, toit doré.
-	k.box(null, Vector3(50, y + 1.5, -54), Vector3(32, 3.0, 20), Kit.STONE)
-	k.box(null, Vector3(50, y + 2.6, -43.95), Vector3(32, 0.5, 0.15), Kit.LACQUER, false)
-	k.stairs(Vector3(50, y, -38.0), 0.0, 10.0, 6.0, 3.0)
-	k.balustrade(Vector3(34.4, y + 3, -44.4), Vector3(43.8, y + 3, -44.4))
-	k.balustrade(Vector3(56.2, y + 3, -44.4), Vector3(65.6, y + 3, -44.4))
-	k.balustrade(Vector3(34.4, y + 3, -44.4), Vector3(34.4, y + 3, -63.6))
-	k.balustrade(Vector3(65.6, y + 3, -44.4), Vector3(65.6, y + 3, -63.6))
-	k.hall(Vector3(50, y + 3, -56), 0.0, 22, 12, 6.5, Kit.ROOF_GOLD, 3)
+## Pavillon du Dragon (famille Long, Long Jiu) : le domaine le plus prestigieux.
+func _dragon_pavilion() -> void:
+	var y := L.UPPER_Y
+	k.wall_line(Vector3(72, y, -46), Vector3(72, y, -84), 4.0)
+	k.wall_line(Vector3(72, y, -96), Vector3(72, y, -172), 4.0)
+	k.wall_line(Vector3(72, y, -172), Vector3(205, y, -172), 4.0)
+	k.gatehouse(Vector3(72, y, -90), -PI * 0.5, 16.0, 7.0)
+	for z in [-80.0, -100.0]:
+		k.guard_post(Vector3(62, y, z), -PI * 0.5)
+	# Podium et grande salle à trois niveaux, toit d'or, dragon sur le faîte.
+	k.box(null, Vector3(150, y + 2.0, -125), Vector3(56, 4.0, 34), Kit.STONE)
+	k.box(null, Vector3(150, y + 3.5, -107.95), Vector3(56, 0.6, 0.15), Kit.LACQUER, false)
+	k.stairs(Vector3(150, y, -100), 0.0, 14.0, 8.0, 4.0)
+	for seg in [[Vector2(122.4, -108.4), Vector2(141.6, -108.4)], [Vector2(158.4, -108.4), Vector2(177.6, -108.4)],
+			[Vector2(122.4, -108.4), Vector2(122.4, -141.6)], [Vector2(177.6, -108.4), Vector2(177.6, -141.6)]]:
+		k.balustrade(Vector3(seg[0].x, y + 4, seg[0].y), Vector3(seg[1].x, y + 4, seg[1].y))
+	dragon_hall = k.hall(Vector3(150, y + 4, -128), 0.0, 34, 18, 8.0, Kit.ROOF_GOLD, 3)
+	k.dragon_ridge(dragon_hall, Vector3(0, dragon_hall.get_meta("ridge_y"), 0), dragon_hall.get_meta("ridge_len") + 6.0)
 	for xs in [-1, 1]:
-		k.box(null, Vector3(50 + xs * 6.8, y + 0.9, -36.0), Vector3(1.4, 1.8, 2.2), Kit.GOLD.darkened(0.2))   # lions
-		k.banner(Vector3(50 + xs * 9.0, y + 9.5, -45.0), 0.0, 6.0, Kit.ROOF_GOLD)
-		k.lantern_post(Vector3(50 + xs * 13.0, y, -35.5))
+		k.box(null, Vector3(150 + xs * 9.0, y + 1.0, -97.0), Vector3(1.6, 2.0, 2.6), Kit.GOLD.darkened(0.15))
+		k.banner(Vector3(150 + xs * 12.0, y + 12.0, -109.0), 0.0, 7.0, Kit.ROOF_GOLD)
+		k.lantern_post(Vector3(150 + xs * 16.0, y, -95.0))
 	# Étang et pavillon d'eau.
-	k.pond(Vector3(32, y, -28), Vector2(13, 12))
-	k.pavilion(Vector3(41, y, -28), PI * 0.5, 4.0, 4.0, 3.2, Kit.ROOF_RED)
-	for p in [Vector3(26, y, -18), Vector3(26, y, -48)]:
-		k.tree_round(p, 1.0, Color(0.88, 0.62, 0.22))
-	# Terrain d'entraînement.
-	k.box(null, Vector3(67, y + 0.03, -31), Vector3(18, 0.06, 18), Kit.SAND, false)
-	for z in [-22.5, -39.5]:
-		for x in range(59, 76, 3):
-			k.cylinder(null, Vector3(x, y + 0.5, z), 0.08, 0.1, 1.0, Kit.WOOD, 6)
-		k.box(null, Vector3(67, y + 0.85, z), Vector3(16, 0.1, 0.1), Kit.WOOD, false)
-	for p in [Vector3(63, y, -28), Vector3(67, y, -28), Vector3(71, y, -28), Vector3(65, y, -34), Vector3(69, y, -34)]:
+	k.pond(Vector3(100, y, -128), Vector2(18, 26))
+	k.pavilion(Vector3(113, y, -128), PI * 0.5, 4.5, 4.5, 3.4, Kit.ROOF_RED)
+	# Terrain d'entraînement des gardes Long.
+	k.box(null, Vector3(205, y + 0.03, -78), Vector3(24, 0.06, 28), Kit.SAND, false)
+	for p in [Vector3(198, y, -70), Vector3(204, y, -70), Vector3(210, y, -70), Vector3(201, y, -80), Vector3(207, y, -80)]:
 		k.dummy(p)
-	k.weapon_rack(Vector3(75.5, y, -27), -PI * 0.5)
-	k.weapon_rack(Vector3(75.5, y, -35), -PI * 0.5)
-	k.guard_post(Vector3(60, y, -44.5), PI)
-	# Terrasse à thé sur l'avancée du rebord, vue sur toute la ville basse.
-	k.pavilion(Vector3(48, y, -8.5), 0.1, 6.0, 4.5, 3.2, Kit.ROOF_GOLD)
-	k.box(null, Vector3(48, y + 0.8, -8.5), Vector3(1.6, 0.35, 1.0), Kit.WOOD)
-	for o in [Vector3(-1.4, 0, 0), Vector3(1.4, 0, 0), Vector3(0, 0, -1.1)]:
-		k.box(null, Vector3(48, y + 0.6, -8.5) + o, Vector3(0.7, 0.12, 0.7), Kit.LACQUER, false)
-	k.cylinder(null, Vector3(48, y + 1.05, -8.5), 0.12, 0.15, 0.2, Kit.PLASTER, 8)
+	k.weapon_rack(Vector3(215.5, y, -88), -PI * 0.5)
+	k.guard_post(Vector3(192, y, -94), PI)
+	# Terrasse à thé sur l'avancée, vue sur toute la ville.
+	k.pavilion(Vector3(172, y, -30), 0.1, 6.0, 4.5, 3.2, Kit.ROOF_GOLD)
+	k.box(null, Vector3(172, y + 0.8, -30), Vector3(1.6, 0.35, 1.0), Kit.WOOD)
+	for p in [Vector3(92, y, -60), Vector3(120, y, -66), Vector3(186, y, -120), Vector3(186, y, -140), Vector3(130, y, -158), Vector3(160, y, -60)]:
+		k.tree_cherry(p, 1.2)
+	# Cour protégée où s'installent les Luo, sous la protection du Pavillon (ch. 25).
+	luo_court = k.compound(Vector3(100, y, -158), 0.0, 22, 16, Kit.ROOF_SLATE)
 
-func _summit() -> void:
-	var y := UP_Y
-	k.hall(Vector3(0, y, -82), 0.0, 12, 8, 4.5, Kit.ROOF_RED, 1)
+## Domaine des Cai, au sommet : il domine la ville.
+func _cai_domain() -> void:
+	var y := L.SUMMIT_Y
+	k.wall_line(Vector3(-66, y, -176), Vector3(-9, y, -176), 5.0)
+	k.wall_line(Vector3(9, y, -176), Vector3(66, y, -176), 5.0)
+	k.wall_line(Vector3(-66, y, -176), Vector3(-84, y, -200), 5.0)
+	k.wall_line(Vector3(66, y, -176), Vector3(84, y, -200), 5.0)
+	k.wall_line(Vector3(-84, y, -200), Vector3(-66, y, -230), 5.0)
+	k.wall_line(Vector3(84, y, -200), Vector3(66, y, -230), 5.0)
+	k.wall_line(Vector3(-66, y, -230), Vector3(66, y, -230), 5.0)
+	k.gatehouse(Vector3(0, y, -176), 0.0, 18.0, 7.0)
 	for xs in [-1, 1]:
-		k.pavilion(Vector3(xs * 14, y, -76), 0.0, 3.5, 3.5, 3.0, Kit.ROOF_TEAL)
-		k.tree_tall(Vector3(xs * 9, y, -66), 1.0, Color(0.28, 0.45, 0.26))
-		k.lantern_post(Vector3(xs * 5.5, y, -63))
+		k.guard_post(Vector3(xs * 13.0, y, -170.5), 0.0)
+	k.box(null, Vector3(0, y + 0.02, -200), Vector3(100, 0.04, 40), Kit.PAVING.lightened(0.05), false)
+	k.hall(Vector3(0, y, -213), 0.0, 40, 18, 9.0, Kit.ROOF_SLATE.darkened(0.1), 2)
+	for xs in [-1, 1]:
+		k.hall(Vector3(xs * 52, y, -196), -xs * PI * 0.5, 16, 7, 5.0, Kit.ROOF_SLATE, 1)
+		k.pagoda(Vector3(xs * 58, y, -222), 7.0, 4, Kit.ROOF_SLATE)
+		k.banner(Vector3(xs * 10, y + 9.0, -200), 0.0, 6.0, Color(0.18, 0.26, 0.45))
+		k.lantern_post(Vector3(xs * 8, y, -186))
+		k.tree_tall(Vector3(xs * 24, y, -186), 1.1, Color(0.28, 0.45, 0.26))
 
-# --- Zones (quêtes) -------------------------------------------------------------------
+# --- Zones ------------------------------------------------------------------------------
 
 func _zones() -> void:
-	_zone("ville_basse", Vector3(0, 0, 52), Vector3(204, 14, 144))
-	_zone("porte_sud", Vector3(0, 0, GATE_Z - 6), Vector3(26, 10, 14))
-	_zone("place_fontaine", FOUNTAIN, Vector3(30, 10, 30))
-	_zone("grand_marche", Vector3(42, 0, 14), Vector3(56, 10, 32))
-	_zone("quartier_nobles", Vector3(0, MID_Y, -62), Vector3(180, 10, 112))
-	_zone("domaine_est", Vector3(50, MID_Y, -42), Vector3(58, 10, 62))
-	_zone("grand_pavillon", Vector3(50, MID_Y + 3, -54), Vector3(32, 10, 20))
-	_zone("etang_est", Vector3(34, MID_Y, -28), Vector3(20, 10, 16))
-	_zone("terrain_entrainement", Vector3(67, MID_Y, -31), Vector3(18, 10, 18))
-	_zone("terrasse_the", Vector3(48, MID_Y, -8), Vector3(22, 10, 12))
-	_zone("pavillon_sommet", Vector3(0, UP_Y, -80), Vector3(54, 12, 42))
+	var F := L.FOUNTAIN
+	_zone("ville_basse", Vector3(0, 0, 98), Vector3(480, 14, 290))
+	_zone("porte_sud", Vector3(0, 0, L.GATE_Z - 12), Vector3(34, 10, 20))
+	_zone("avenue_marche", Vector3(0, 0, 112), Vector3(24, 10, 86))
+	_zone("place_fontaine", F, Vector3(L.PLAZA_R * 2, 10, L.PLAZA_R * 2))
+	for kind in shops:
+		var id: String = {"commerce": "commerce_general", "forge": "forgeron"}.get(kind, kind)
+		_zone(id, Vector3(0, 0.3, 0), Vector3(11.2, 4.2, 9.2), shops[kind])
 	_zone("auberge", Vector3(0, 0, 0.4), Vector3(17, 9, 13.6), inn_node)
 	_zone("auberge_taverne", Vector3(0, 0.3, 0), Vector3(15, 3.9, 11), inn_node)
 	_zone("auberge_chambres", Vector3(0, 4.6, 0), Vector3(15, 3.6, 11), inn_node)
+	_zone("auberge_sud", Vector3(0, 0, 0.4), Vector3(17, 9, 13.6), inn2_node)
+	_zone("quartier_artisans", Vector3(-160, 0, 85), Vector3(90, 12, 110))
+	_zone("moulin", get_meta("mill"), Vector3(44, 10, 44))
+	_zone("champs_ville", get_meta("garden") + Vector3(0, 0, -7), Vector3(52, 10, 62))
+	_zone("cour_luo", Vector3(0, 0, 0), Vector3(22, 8, 16), luo_court)
 	_zone("caserne", Vector3(0, 0, 0), Vector3(30, 8, 22), barracks_node)
 	_zone("caserne_prison", Vector3(-8, 0.3, 4), Vector3(10.6, 2.8, 6.6), barracks_node)
+	_zone("quartier_nobles", Vector3(0, L.UPPER_Y, -140), Vector3(480, 12, 200))
+	_zone("jardins_nobles", Vector3(-110, L.UPPER_Y, -82), Vector3(190, 10, 50))
+	_zone("belvedere", get_meta("belvedere"), Vector3(12, 10, 12))
+	_zone("pavillon_dragon", Vector3(150, L.UPPER_Y, -108), Vector3(156, 14, 130))
+	_zone("pavillon_dragon_salle", Vector3(150, L.UPPER_Y + 4, -125), Vector3(56, 12, 34))
+	_zone("etang_dragon", Vector3(104, L.UPPER_Y, -128), Vector3(26, 10, 32))
+	_zone("terrain_entrainement", Vector3(205, L.UPPER_Y, -78), Vector3(24, 10, 28))
+	_zone("terrasse_the", Vector3(172, L.UPPER_Y, -32), Vector3(30, 10, 22))
+	_zone("domaine_cai", Vector3(0, L.SUMMIT_Y, -202), Vector3(180, 16, 72))
+	var w = get_parent().get_node_or_null("World")
+	if w and w.has_meta("docks"):
+		_zone("quais", w.get_meta("docks"), Vector3(40, 10, 50))
+		_zone("champs", w.get_meta("fields"), Vector3(80, 14, 60))
 
 func _zone(id: String, center: Vector3, size: Vector3, parent: Node3D = null) -> void:
 	var area := Area3D.new()

@@ -180,6 +180,8 @@ func hall(pos: Vector3, rot_y: float, w: float, d: float, h: float, roof_color: 
 				box(n, Vector3(xs * cw * 0.3, y + ch * 0.55, cd * 0.5 + 0.02), Vector3(1.4, 1.4, 0.08), GOLD.darkened(0.3), false)
 		var rh := cd * 0.32 + 0.8
 		roof(n, Vector3(0, y + ch, 0), cw + 3.6, cd + 3.6, rh, roof_color, 1.0 + cw * 0.05)
+		n.set_meta("ridge_y", y + ch + rh)
+		n.set_meta("ridge_len", maxf(cw - cd, 2.0) + 0.6)
 		y += ch + rh * 0.45
 		cw *= 0.72
 		cd *= 0.72
@@ -538,6 +540,7 @@ func guard_post(pos: Vector3, rot_y: float, parent: Node3D = null) -> Node3D:
 	cylinder(n, Vector3(-2.3, 2.5, 1.5), 0.06, 0.06, 5.0, WOOD, 6)
 	banner(Vector3(-2.3, 4.8, 1.5), 0.0, 2.4, LACQUER, n)
 	weapon_rack(Vector3(0, 0.25, -0.8), 0.0, n)
+	n.add_to_group("guard_posts")
 	return n
 
 func _lamp(parent: Node3D, pos: Vector3, energy := 1.2, rng := 9.0) -> void:
@@ -680,4 +683,234 @@ func barracks(pos: Vector3, rot_y: float, parent: Node3D = null) -> Node3D:
 	n.set_meta("prison_door", Vector3(-4.6, 0, pz + 4.6))
 	n.set_meta("prison_corridor", Vector3(-4.6, G, 6.2))
 	n.set_meta("open_cell", Vector3(-4.6, G, 2.6))
+	return n
+
+# --- Boutiques visitables -----------------------------------------------------------
+
+const ROOF_SLATE := Color(0.24, 0.28, 0.34)   # tuiles gris-bleu (planches de référence)
+
+## Boutique à un niveau, VISITABLE, avec intérieur selon `kind` :
+## "forge", "alchimiste", "soigneur", "commerce", "taverne".
+## Porte vers +Z local. Méta : "door" (devant la porte), "inside" (centre), "counter".
+func shop(pos: Vector3, rot_y: float, kind: String, parent: Node3D = null) -> Node3D:
+	var n := node(parent, pos, rot_y)
+	var G := 0.3
+	var H := 4.4
+	var hw := 6.0
+	var hd := 5.0
+	box(n, Vector3(0, 0.15, 0.5), Vector3(hw * 2 + 1.0, 0.3, hd * 2 + 2.0), STONE)
+	box(n, Vector3(0, G + 0.01, 0), Vector3(hw * 2 - 0.4, 0.02, hd * 2 - 0.4), WOOD.lightened(0.15), false)
+	var gy := G + H * 0.5
+	box(n, Vector3(-(hw + 1.3) * 0.5, gy, hd - 0.2), Vector3(hw - 1.3, H, 0.4), PLASTER)
+	box(n, Vector3((hw + 1.3) * 0.5, gy, hd - 0.2), Vector3(hw - 1.3, H, 0.4), PLASTER)
+	box(n, Vector3(0, G + 3.3, hd - 0.2), Vector3(2.6, H - 3.0, 0.4), PLASTER)
+	box(n, Vector3(0, gy, -hd + 0.2), Vector3(hw * 2, H, 0.4), PLASTER)
+	for xs in [-1, 1]:
+		box(n, Vector3(xs * (hw - 0.2), gy, 0), Vector3(0.4, H, hd * 2), PLASTER)
+		cylinder(n, Vector3(xs * (hw + 0.3), G + H * 0.5, hd + 0.3), 0.22, 0.25, H, LACQUER, 8, true)
+		cylinder(n, Vector3(xs * 1.5, G + 1.6, hd + 0.1), 0.16, 0.18, 3.2, LACQUER, 8, true)
+		box(n, Vector3(xs * 3.6, G + 2.0, hd + 0.02), Vector3(2.0, 1.4, 0.06), GOLD.darkened(0.35), false)
+	box(n, Vector3(0, G + H - 0.3, hd + 0.35), Vector3(hw * 2 + 1.2, 0.5, 0.4), LACQUER, false)
+	box(n, Vector3(0, G + 3.6, hd + 0.3), Vector3(3.0, 0.8, 0.1), GOLD, false)          # enseigne
+	box(n, Vector3(0, G + H + 0.1, 0), Vector3(hw * 2, 0.2, hd * 2), WOOD.darkened(0.2), false)   # plafond
+	roof(n, Vector3(0, G + H + 0.2, 0), hw * 2 + 3.0, hd * 2 + 3.0, 2.8, ROOF_SLATE, 1.0)
+	_lamp(n, Vector3(0, G + 3.3, 0))
+	var awning := box(n, Vector3(0, G + 2.9, hd + 1.4), Vector3(hw * 2 - 1.0, 0.08, 2.0), CLOTH[kind.length() % CLOTH.size()], false)
+	awning.rotation.x = 0.25
+	match kind:
+		"forge":
+			box(n, Vector3(-3.6, G + 0.6, -3.2), Vector3(2.6, 1.2, 2.2), STONE_DARK)                  # foyer
+			box(n, Vector3(-3.6, G + 1.25, -3.2), Vector3(1.6, 0.1, 1.2), Color(1.0, 0.45, 0.1), false, true)
+			box(n, Vector3(-3.6, G + 4.0, -3.6), Vector3(1.4, 9.0, 1.4), STONE_DARK, false)            # cheminée
+			smoke(n, Vector3(-3.6, G + 8.8, -3.6))
+			box(n, Vector3(-1.0, G + 0.45, -1.0), Vector3(0.8, 0.9, 0.5), STONE_DARK.darkened(0.3))     # enclume
+			box(n, Vector3(-1.0, G + 0.95, -1.0), Vector3(1.1, 0.15, 0.4), Color(0.3, 0.3, 0.33), false)
+			cylinder(n, Vector3(1.2, G + 0.45, -1.2), 0.45, 0.45, 0.9, WOOD.darkened(0.2), 10, true)    # bac de trempe
+			weapon_rack(Vector3(4.6, G, -2.0), -PI * 0.5, n)
+			weapon_rack(Vector3(4.6, G, 1.8), -PI * 0.5, n)
+			box(n, Vector3(-4.9, G + 0.5, 0.5), Vector3(1.0, 1.0, 2.2), WOOD)                           # soufflet
+		"alchimiste":
+			for z in [-3.2, -1.2, 0.8, 2.8]:
+				_shelf(n, Vector3(-5.3, G, z), PI * 0.5, true)
+			_shelf(n, Vector3(3.0, G, -4.4), 0.0, true)
+			cylinder(n, Vector3(0.5, G + 0.5, -1.2), 0.9, 0.7, 1.0, Color(0.25, 0.25, 0.28), 12, true)   # chaudron
+			cylinder(n, Vector3(0.5, G + 1.02, -1.2), 0.75, 0.75, 0.04, Color(0.3, 0.95, 0.45), 12)
+			box(n, Vector3(0.5, G + 1.05, -1.2), Vector3(0.1, 0.1, 0.1), Color(0.4, 1.0, 0.5), false, true)
+			box(n, Vector3(3.4, G + 0.45, 1.0), Vector3(2.4, 0.9, 1.2), WOOD)                           # établi
+			for i in 6:
+				cylinder(n, Vector3(-2.0 + i * 0.8, G + 3.6, -2.5), 0.1, 0.18, 0.9, Color(0.5, 0.6, 0.3), 5)   # herbes séchées
+		"soigneur":
+			for x in [-3.0, 0.0, 3.0]:
+				box(n, Vector3(x, G + 0.06, 1.2), Vector3(1.6, 0.12, 1.6), Color(0.55, 0.30, 0.20), false)   # nattes de méditation
+			box(n, Vector3(0, G + 2.2, -4.7), Vector3(3.4, 3.0, 0.08), Color(0.92, 0.86, 0.72), false)        # planche des méridiens
+			box(n, Vector3(0, G + 2.6, -4.65), Vector3(0.9, 1.9, 0.04), Color(0.80, 0.70, 0.60), false)
+			for i in 9:
+				box(n, Vector3(-0.3 + (i % 3) * 0.3, G + 1.9 + (i / 3) * 0.55, -4.62), Vector3(0.08, 0.08, 0.02), Color(0.85, 0.1, 0.1), false)
+			box(n, Vector3(-4.2, G + 0.4, -2.6), Vector3(1.2, 0.8, 2.4), WOOD)                           # lit de soins
+			_shelf(n, Vector3(4.6, G, -2.6), -PI * 0.5, true)
+			cylinder(n, Vector3(4.2, G + 0.9, 2.6), 0.12, 0.15, 0.3, GOLD, 6)                              # encens
+		"commerce":
+			for z in [-3.0, -0.5, 2.0]:
+				_shelf(n, Vector3(-5.3, G, z), PI * 0.5, false)
+				_shelf(n, Vector3(5.3, G, z), -PI * 0.5, false)
+			box(n, Vector3(0, G + 0.55, -2.4), Vector3(4.0, 1.1, 1.0), WOOD.lightened(0.1))             # comptoir
+			for i in 4:
+				box(n, Vector3(-1.8 + i * 1.2, G + 0.35, 1.8), Vector3(0.8, 0.7, 0.8), WOOD.darkened(0.1))   # caisses et sacs
+		"taverne":
+			box(n, Vector3(3.8, G + 0.55, -1.5), Vector3(1.0, 1.1, 5.0), WOOD.lightened(0.1))
+			for z in [-3.5, -2.3]:
+				cylinder(n, Vector3(5.2, G + 0.5, z), 0.4, 0.4, 1.0, WOOD.darkened(0.1), 10, true)
+			for t in [Vector2(-3.5, 2.0), Vector2(-3.5, -2.0), Vector2(0.0, 0.3)]:
+				box(n, Vector3(t.x, G + 0.45, t.y), Vector3(1.4, 0.9, 0.9), WOOD)
+				for zs in [-1, 1]:
+					box(n, Vector3(t.x, G + 0.22, t.y + zs * 0.8), Vector3(1.4, 0.44, 0.35), WOOD.darkened(0.15), false)
+	n.set_meta("door", Vector3(0, 0, hd + 2.5))
+	n.set_meta("inside", Vector3(0, G, 2.0))
+	n.set_meta("kind", kind)
+	return n
+
+func _shelf(parent: Node3D, pos: Vector3, rot_y: float, jars: bool) -> void:
+	var n := node(parent, pos, rot_y)
+	box(n, Vector3(0, 1.4, 0), Vector3(1.8, 2.8, 0.5), WOOD.darkened(0.1))
+	for lvl in 3:
+		for i in 4:
+			var c: Color = CLOTH[(i + lvl) % CLOTH.size()]
+			if jars:
+				cylinder(n, Vector3(-0.6 + i * 0.4, 0.7 + lvl * 0.8, 0.28), 0.1, 0.13, 0.3, c.lightened(0.2), 6)
+			else:
+				box(n, Vector3(-0.6 + i * 0.4, 0.7 + lvl * 0.8, 0.28), Vector3(0.3, 0.3, 0.2), c, false)
+
+## Fumée qui monte (cheminées des forges).
+func smoke(parent: Node3D, pos: Vector3) -> void:
+	var p := CPUParticles3D.new()
+	p.position = pos
+	p.amount = 14
+	p.lifetime = 4.0
+	p.direction = Vector3.UP
+	p.spread = 12.0
+	p.initial_velocity_min = 1.2
+	p.initial_velocity_max = 2.0
+	p.gravity = Vector3(0.4, 0.3, 0)
+	p.scale_amount_min = 0.8
+	p.scale_amount_max = 2.2
+	var q := QuadMesh.new()
+	q.size = Vector2(1.6, 1.6)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.55, 0.55, 0.58, 0.45)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	q.material = m
+	p.mesh = q
+	parent.add_child(p)
+
+## Forge d'artisan (non visitable) : atelier ouvert, cheminée qui fume.
+func workshop(pos: Vector3, rot_y: float, parent: Node3D = null) -> Node3D:
+	var n := hall(pos, rot_y, 9, 6, 4.0, ROOF_SLATE, 1, parent)
+	box(n, Vector3(3.2, 6.0, -1.5), Vector3(1.2, 8.0, 1.2), STONE_DARK, false)
+	smoke(n, Vector3(3.2, 10.2, -1.5))
+	box(n, Vector3(-2.0, 0.9, 4.6), Vector3(1.6, 0.8, 1.0), STONE_DARK)
+	box(n, Vector3(-2.0, 1.35, 4.6), Vector3(0.9, 0.1, 0.6), Color(1.0, 0.45, 0.1), false, true)
+	return n
+
+# --- Canal, moulin, arbres --------------------------------------------------------
+
+## Pont rouge en dos d'âne au-dessus du canal. `dir` = sens de la rue.
+## Renvoie [centre, dir, demi-portée totale, hauteur du tablier, largeur].
+func canal_bridge(c: Vector2, dir: Vector2, width: float, span: float) -> Array:
+	var n := node(null, Vector3(c.x, 0, c.y), atan2(dir.x, dir.y))
+	var deck_y := 1.4
+	var ramp := 6.0
+	box(n, Vector3(0, deck_y - 0.2, 0), Vector3(width, 0.4, span), STONE)
+	for s in [-1, 1]:
+		var ang: float = atan2(deck_y, ramp) * s
+		var mz: float = s * (span * 0.5 + ramp * 0.5)
+		var L := sqrt(ramp * ramp + deck_y * deck_y) + 0.3
+		collider(n, Vector3(0, deck_y * 0.5 - 0.15, mz), Vector3(width, 0.3, L), ang)
+		var v := box(n, Vector3(0, deck_y * 0.5 - 0.15, mz), Vector3(width, 0.3, L), STONE, false)
+		v.rotation.x = ang
+		for xs in [-1, 1]:
+			var r := box(n, Vector3(xs * (width * 0.5 + 0.15), deck_y * 0.5 + 0.55, mz), Vector3(0.25, 0.9, L), LACQUER)
+			r.rotation.x = ang
+	for xs in [-1, 1]:
+		box(n, Vector3(xs * (width * 0.5 + 0.15), deck_y + 0.55, 0), Vector3(0.3, 1.1, span), LACQUER)
+		for zs in [-1, 1]:
+			cylinder(n, Vector3(xs * (width * 0.5 + 0.15), deck_y + 0.9, zs * span * 0.5), 0.2, 0.2, 1.8, LACQUER, 8)
+	box(n, Vector3(0, deck_y - 1.0, 0), Vector3(width + 0.4, 1.2, span - 2.0), STONE_DARK, false)   # arche (visuel)
+	return [c, dir, span * 0.5 + ramp, deck_y, width]
+
+func tree_cherry(pos: Vector3, s: float, parent: Node3D = null) -> void:
+	tree_round(pos, s, Color(0.96, 0.64, 0.76), parent)
+
+## Saule pleureur : couronne + branches tombantes.
+func tree_willow(pos: Vector3, s: float, parent: Node3D = null) -> void:
+	var n := node(parent, pos)
+	cylinder(n, Vector3(0, 1.8 * s, 0), 0.25 * s, 0.45 * s, 3.6 * s, WOOD, 7, true)
+	var leaf := Color(0.55, 0.66, 0.30)
+	var sp := SphereMesh.new()
+	sp.radius = 2.4 * s
+	sp.height = 2.6 * s
+	var mi := MeshInstance3D.new()
+	mi.mesh = sp
+	mi.material_override = mat(leaf)
+	mi.position = Vector3(0, 4.2 * s, 0)
+	n.add_child(mi)
+	for i in 10:
+		var a := TAU * i / 10.0
+		cylinder(n, Vector3(cos(a) * 2.1 * s, 2.7 * s, sin(a) * 2.1 * s), 0.35 * s, 0.12 * s, 2.8 * s, leaf.darkened(0.08), 5)
+
+## Moulin à eau : maison + roue à aubes (renvoyée pour l'animer).
+func watermill(pos: Vector3, rot_y: float) -> Node3D:
+	var n := hall(pos, rot_y, 8, 7, 4.5, ROOF_SLATE, 1)
+	var wheel := node(n, Vector3(6.2, 0.6, 0))
+	var rim := CylinderMesh.new()
+	rim.top_radius = 3.2
+	rim.bottom_radius = 3.2
+	rim.height = 1.0
+	rim.radial_segments = 16
+	var mi := MeshInstance3D.new()
+	mi.mesh = rim
+	mi.material_override = mat(WOOD)
+	mi.rotation.z = PI * 0.5
+	wheel.add_child(mi)
+	for i in 8:
+		var paddle := box(wheel, Vector3(0, 0, 0), Vector3(1.3, 0.15, 7.2), WOOD.darkened(0.2), false)
+		paddle.rotation.x = PI * i / 8.0
+	n.set_meta("wheel", wheel)
+	return n
+
+## Dragon doré ondulant le long d'un faîtage (emblème de la famille Long).
+func dragon_ridge(parent: Node3D, center: Vector3, length: float) -> void:
+	var segs := 22
+	for i in segs:
+		var t := float(i) / (segs - 1)
+		var x := lerpf(-length * 0.5, length * 0.5, t)
+		var y := sin(t * TAU * 2.0) * 0.6 + 0.9
+		var sp := SphereMesh.new()
+		sp.radius = 0.42 - absf(t - 0.5) * 0.3
+		sp.height = sp.radius * 2.0
+		var mi := MeshInstance3D.new()
+		mi.mesh = sp
+		mi.material_override = mat(GOLD.lightened(0.1))
+		mi.position = center + Vector3(x, y, 0)
+		parent.add_child(mi)
+	for s in [-1, 1]:
+		var head := box(parent, center + Vector3(s * (length * 0.5 + 0.6), 1.5, 0), Vector3(1.4, 0.9, 0.8), GOLD.lightened(0.1), false)
+		head.rotation.z = -0.35 * s
+		for zs in [-1, 1]:
+			var horn := cylinder(parent, center + Vector3(s * (length * 0.5 + 0.4), 2.2, zs * 0.25), 0.02, 0.1, 0.8, GOLD, 5)
+			horn.rotation.z = 0.5 * s
+
+## Porte fortifiée : deux massifs de pierre, passage voûté, pavillon au-dessus.
+func gatehouse(pos: Vector3, rot_y: float, w: float, h: float, parent: Node3D = null) -> Node3D:
+	var n := node(parent, pos, rot_y)
+	var side := (w - 6.0) * 0.5
+	for xs in [-1, 1]:
+		box(n, Vector3(xs * (3.0 + side * 0.5), h * 0.5, 0), Vector3(side, h, 7.0), STONE_DARK)
+		box(n, Vector3(xs * 4.6, 1.6, 4.4), Vector3(1.3, 1.6, 2.0), STONE)      # lions de pierre
+	box(n, Vector3(0, h - 1.0, 0), Vector3(6.2, 2.0, 7.0), STONE_DARK)
+	box(n, Vector3(0, h + 0.15, 0), Vector3(w + 0.6, 0.3, 7.6), STONE, false)
+	hall(Vector3(0, h + 0.3, 0), 0.0, w - 6.0, 4.0, 4.2, ROOF_SLATE, 1, n)
+	for xs in [-1, 1]:
+		banner(Vector3(xs * 4.0, h - 2.2, 3.6), 0.0, 5.0, LACQUER, n)
 	return n

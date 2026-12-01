@@ -33,8 +33,12 @@ func _ready() -> void:
 		push_error("Scénario introuvable : " + path)
 		get_tree().quit(2)
 		return
-	var scenario = load(path).new()
-	_run.call_deferred(scenario)
+	var script = load(path)
+	if script == null or not script.can_instantiate():
+		push_error("Scénario invalide (erreur de syntaxe ?) : " + path)
+		get_tree().quit(2)   # ne jamais tourner indéfiniment
+		return
+	_run.call_deferred(script.new())
 
 func _run(scenario) -> void:
 	await wait(5)  # laisse la scène s'initialiser

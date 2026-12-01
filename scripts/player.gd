@@ -78,6 +78,8 @@ func _physics_process(delta: float) -> void:
 		velocity.z = move_toward(velocity.z, 0, speed * 8 * delta)
 
 	_step_up(delta)
+	if swimming:
+		_climb_out(delta)
 	move_and_slide()
 
 ## Monte les petites marches : seulement si le déplacement est bloqué par une
@@ -104,6 +106,28 @@ func _step_up(delta: float) -> void:
 	if not test_move(raised.translated(motion), Vector3.DOWN * step_height):
 		return  # rien sur quoi se poser
 	global_position.y += step_height
+	apply_floor_snap()
+
+## Se hisser hors de l'eau : en nageant contre un rebord (quai, berge raide)
+## dont le haut est à portée de bras, le personnage monte dessus.
+@export var climb_reach := 2.8
+func _climb_out(delta: float) -> void:
+	var horiz := Vector3(velocity.x, 0, velocity.z)
+	if horiz.length() < 0.5:
+		return
+	var motion := horiz.normalized() * 0.5
+	if not test_move(global_transform, motion):
+		return
+	if test_move(global_transform, Vector3.UP * climb_reach):
+		return
+	var raised := global_transform.translated(Vector3.UP * climb_reach)
+	if test_move(raised, motion * 1.6):
+		return
+	var hit := KinematicCollision3D.new()
+	if not test_move(raised.translated(motion * 1.6), Vector3.DOWN * (climb_reach + 0.5), hit):
+		return
+	global_position += Vector3.UP * climb_reach + motion * 1.6
+	velocity.y = 0.0
 	apply_floor_snap()
 
 # --- Eau -------------------------------------------------------------------------

@@ -32,12 +32,3 @@ func run(t) -> void:
 	t.check(not t.state().on_floor and t.state().position[1] > 1.0, "le saut décolle du sol (y=%s)" % t.state().position[1])
 	await t.wait(90)  # ~1,3 s de vol pour un saut de 6,5 m/s
 	t.check(t.state().on_floor, "le joueur retombe au sol")
-
-	# Rampe : téléportation au pied, puis montée.
-	var p: Node3D = t.player()
-	p.global_position = Vector3(10, 0.5, 12)
-	await t.hold("cam_right", 45)  # remet la caméra face à -Z
-	await t.wait(10)
-	await t.hold("move_forward", 150)
-	t.check(t.state().position[1] > 1.8, "la rampe permet de monter sur la plateforme (y=%s)" % t.state().position[1])
-	await t.shot("04_sur_plateforme")

@@ -312,3 +312,115 @@ func water(pos: Vector3, size: Vector2) -> void:
 	mi.material_override = mat(WATER)
 	mi.position = pos
 	root.add_child(mi)
+
+# --- Lieux de vie : place, marché, domaines ------------------------------------
+
+const SAND := Color(0.74, 0.60, 0.42)
+const CLOTH := [Color(0.70, 0.22, 0.16), Color(0.86, 0.66, 0.30), Color(0.22, 0.42, 0.46), Color(0.92, 0.86, 0.74), Color(0.45, 0.25, 0.42)]
+
+## Fontaine monumentale : bassin, vasque haute, gardiens aux quatre coins.
+func fountain(pos: Vector3, r: float) -> Node3D:
+	var n := node(null, pos)
+	cylinder(n, Vector3(0, 0.03, 0), r + 9.0, r + 9.0, 0.06, PAVING.darkened(0.12), 32)   # dallage circulaire
+	cylinder(n, Vector3(0, 0.05, 0), r + 2.5, r + 2.5, 0.06, STONE.lightened(0.05), 32)
+	cylinder(n, Vector3(0, 0.45, 0), r, r + 0.3, 0.9, STONE, 24, true)                     # bassin
+	cylinder(n, Vector3(0, 0.92, 0), r - 0.35, r - 0.35, 0.06, WATER, 24)
+	cylinder(n, Vector3(0, 2.0, 0), 0.7, 1.0, 2.4, STONE_DARK, 12)                       # fût
+	cylinder(n, Vector3(0, 3.25, 0), 2.4, 1.2, 0.5, STONE, 16)                           # vasque
+	cylinder(n, Vector3(0, 3.52, 0), 2.1, 2.1, 0.05, WATER, 16)
+	cylinder(n, Vector3(0, 4.3, 0), 0.35, 0.5, 1.6, GOLD, 10)
+	cylinder(n, Vector3(0, 5.3, 0), 0.05, 0.45, 0.8, GOLD, 8)
+	# Rideaux d'eau (simplifiés) tombant de la vasque.
+	for i in 8:
+		var a := TAU * i / 8.0
+		cylinder(n, Vector3(cos(a) * 2.15, 2.25, sin(a) * 2.15), 0.12, 0.25, 1.4, Color(0.78, 0.92, 0.98, 0.6), 6)
+	# Gardiens (statues provisoires) sur socles.
+	for i in 4:
+		var a := TAU * i / 4.0 + PI * 0.25
+		var p := Vector3(cos(a) * (r + 1.6), 0, sin(a) * (r + 1.6))
+		box(n, p + Vector3(0, 0.5, 0), Vector3(1.2, 1.0, 1.2), STONE_DARK)
+		box(n, p + Vector3(0, 1.6, 0), Vector3(0.8, 1.2, 1.0), GOLD.darkened(0.25), false)
+		box(n, p + Vector3(0, 2.4, 0.15), Vector3(0.7, 0.6, 0.7), GOLD.darkened(0.25), false)
+	return n
+
+## Étal de marché : poteaux, auvent en toile incliné, comptoir, marchandises.
+func stall(pos: Vector3, rot_y: float, cloth: Color, parent: Node3D = null) -> Node3D:
+	var n := node(parent, pos, rot_y)
+	for xs in [-1, 1]:
+		for zs in [-1, 1]:
+			cylinder(n, Vector3(xs * 1.6, 1.3 + (0.3 if zs < 0 else 0.0), zs * 1.1), 0.07, 0.08, 2.6 + (0.6 if zs < 0 else 0.0), WOOD, 6)
+	var roof_cloth := box(n, Vector3(0, 2.85, 0), Vector3(3.8, 0.08, 2.9), cloth, false)
+	roof_cloth.rotation.x = -0.22
+	box(n, Vector3(0, 0.5, 0.75), Vector3(3.0, 1.0, 0.8), WOOD.lightened(0.15))           # comptoir
+	for i in 3:
+		box(n, Vector3(-0.9 + i * 0.9, 1.15, 0.75), Vector3(0.6, 0.3, 0.5), CLOTH[(i + int(pos.x)) % CLOTH.size()].lightened(0.1), false)
+	box(n, Vector3(1.9, 0.35, -0.4), Vector3(0.7, 0.7, 0.7), WOOD)                         # caisse
+	return n
+
+## Résidence à cour carrée (siheyuan) : enceinte, portail, hall principal, ailes.
+func compound(pos: Vector3, rot_y: float, w: float, d: float, roof_color: Color, parent: Node3D = null) -> Node3D:
+	var n := node(parent, pos, rot_y)
+	var hw := w * 0.5
+	var hd := d * 0.5
+	wall_line(Vector3(-hw, 0, -hd), Vector3(hw, 0, -hd), 3.0, n)
+	wall_line(Vector3(-hw, 0, -hd), Vector3(-hw, 0, hd), 3.0, n)
+	wall_line(Vector3(hw, 0, -hd), Vector3(hw, 0, hd), 3.0, n)
+	wall_line(Vector3(-hw, 0, hd), Vector3(-2.5, 0, hd), 3.0, n)
+	wall_line(Vector3(2.5, 0, hd), Vector3(hw, 0, hd), 3.0, n)
+	gateway(Vector3(0, 0, hd), 0.0, 4.4, 5.0, n)
+	hall(Vector3(0, 0, -hd + 4.5), 0.0, w * 0.55, 5.0, 4.5, roof_color, 1, n)
+	for xs in [-1, 1]:
+		hall(Vector3(xs * (hw - 3.6), 0, 1.0), -xs * PI * 0.5, d * 0.32, 3.6, 3.6, roof_color, 1, n)
+	tree_round(Vector3(2.5, 0, 2.5), 0.8, Color(0.86, 0.60, 0.22), n)
+	return n
+
+## Mur bas couvert de tuiles, de a vers b (repère local du parent).
+func wall_line(a: Vector3, b: Vector3, h := 3.0, parent: Node3D = null) -> void:
+	var len := a.distance_to(b)
+	if len < 0.3:
+		return
+	var n := node(parent, (a + b) * 0.5, atan2(b.x - a.x, b.z - a.z))
+	box(n, Vector3(0, h * 0.5, 0), Vector3(0.7, h, len), PLASTER)
+	box(n, Vector3(0, h + 0.15, 0), Vector3(1.3, 0.3, len + 0.3), ROOF_TEAL, false)
+	box(n, Vector3(0, 0.3, 0), Vector3(0.8, 0.6, len), STONE_DARK, false)
+
+## Bassin d'agrément : margelle solide (on ne peut pas y entrer), eau, nénuphars.
+func pond(center: Vector3, size: Vector2, parent: Node3D = null) -> Node3D:
+	var n := node(parent, center)
+	var hx := size.x * 0.5
+	var hz := size.y * 0.5
+	box(n, Vector3(0, 0.05, 0), Vector3(size.x, 0.1, size.y), Color(0.15, 0.25, 0.25), false)
+	for s in [-1, 1]:
+		box(n, Vector3(0, 0.35, s * hz), Vector3(size.x + 0.8, 0.7, 0.8), STONE)
+		box(n, Vector3(s * hx, 0.35, 0), Vector3(0.8, 0.7, size.y), STONE)
+	var pm := PlaneMesh.new()
+	pm.size = size
+	var mi := MeshInstance3D.new()
+	mi.mesh = pm
+	mi.material_override = mat(WATER)
+	mi.position = Vector3(0, 0.45, 0)
+	n.add_child(mi)
+	for i in 6:
+		cylinder(n, Vector3(randf_range(-hx + 1, hx - 1), 0.48, randf_range(-hz + 1, hz - 1)), 0.5, 0.5, 0.03, Color(0.35, 0.55, 0.25), 8)
+	return n
+
+## Mannequin d'entraînement en bois (avec collision).
+func dummy(pos: Vector3, parent: Node3D = null) -> void:
+	var n := node(parent, pos, randf() * TAU)
+	cylinder(n, Vector3(0, 1.0, 0), 0.15, 0.18, 2.0, WOOD, 8, true)
+	box(n, Vector3(0, 1.45, 0), Vector3(1.4, 0.15, 0.15), WOOD, false)
+	cylinder(n, Vector3(0, 1.2, 0), 0.32, 0.32, 0.6, SAND.darkened(0.15), 8)
+	box(n, Vector3(0, 2.15, 0), Vector3(0.35, 0.4, 0.35), SAND.darkened(0.1), false)
+
+## Râtelier d'armes (lances).
+func weapon_rack(pos: Vector3, rot_y: float, parent: Node3D = null) -> void:
+	var n := node(parent, pos, rot_y)
+	box(n, Vector3(0, 0.15, 0), Vector3(3.0, 0.3, 0.8), WOOD)
+	box(n, Vector3(0, 1.6, -0.25), Vector3(3.0, 0.12, 0.12), WOOD, false)
+	for xs in [-1, 1]:
+		box(n, Vector3(xs * 1.45, 1.0, -0.25), Vector3(0.15, 2.0, 0.15), WOOD, false)
+	for i in 6:
+		var x := -1.1 + i * 0.44
+		var shaft := cylinder(n, Vector3(x, 1.3, 0.0), 0.03, 0.03, 2.6, WOOD.lightened(0.2), 5)
+		shaft.rotation.x = 0.18
+		cylinder(n, Vector3(x, 2.65, -0.24), 0.0, 0.07, 0.35, Color(0.75, 0.75, 0.78), 5)

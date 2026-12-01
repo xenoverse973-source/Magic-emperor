@@ -8,6 +8,14 @@ extends CharacterBody3D
 @export var turn_speed := 12.0
 @export var mouse_sensitivity := 0.003
 @export var cam_key_speed := 2.2
+@export var step_height := 0.55   ## hauteur de marche franchie automatiquement
+
+signal zone_changed(zone_id: String)
+
+## Zones où se trouve le joueur (id -> volume). La plus petite = zone courante.
+var _zones := {}
+var current_zone := ""
+var visited_zones := {}
 
 @onready var cam_pivot: Node3D = $CameraPivot
 @onready var spring: SpringArm3D = $CameraPivot/SpringArm3D
@@ -50,7 +58,49 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0, speed * 8 * delta)
 		velocity.z = move_toward(velocity.z, 0, speed * 8 * delta)
 
+	_step_up(delta)
 	move_and_slide()
+
+## Monte les petites marches : si le déplacement horizontal est bloqué mais
+## libre `step_height` plus haut, on soulève le joueur (move_and_slide le repose).
+func _step_up(delta: float) -> void:
+	if not is_on_floor():
+		return
+	var motion := Vector3(velocity.x, 0, velocity.z) * delta
+	if motion.length() < 0.001:
+		return
+	motion = motion.normalized() * maxf(motion.length(), 0.15)
+	if not test_move(global_transform, motion):
+		return
+	var raised := global_transform.translated(Vector3.UP * step_height)
+	if test_move(global_transform, Vector3.UP * step_height):
+		return  # plafond
+	if test_move(raised, motion):
+		return  # vrai mur
+	global_position.y += step_height
+	apply_floor_snap()
+
+# --- Zones (quêtes) ----------------------------------------------------------------
+
+func enter_zone(id: String, volume: float) -> void:
+	_zones[id] = volume
+	visited_zones[id] = true
+	_update_zone()
+
+func exit_zone(id: String) -> void:
+	_zones.erase(id)
+	_update_zone()
+
+func _update_zone() -> void:
+	var best := ""
+	var best_v := INF
+	for id in _zones:
+		if _zones[id] < best_v:
+			best_v = _zones[id]
+			best = id
+	if best != current_zone:
+		current_zone = best
+		zone_changed.emit(best)
 
 ## État lisible par les tests.
 func debug_state() -> Dictionary:
@@ -59,4 +109,5 @@ func debug_state() -> Dictionary:
 		"on_floor": is_on_floor(),
 		"speed": snappedf(Vector2(velocity.x, velocity.z).length(), 0.01),
 		"facing": snappedf(visual.rotation.y, 0.01),
+		"zone": current_zone,
 	}

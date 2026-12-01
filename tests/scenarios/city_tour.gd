@@ -1,13 +1,15 @@
 extends RefCounted
-## Visite caméra : captures de la ville sous plusieurs angles (contrôle visuel).
+## Visite caméra : captures des lieux de la ville (contrôle visuel).
 
 const VIEWS := [
-	["01_porte_exterieur", Vector3(0, 16, 82), Vector3(0, 6, 0)],
-	["02_rue_marchande", Vector3(0, 3.2, 41), Vector3(0, 7, -20)],
-	["03_vue_aerienne", Vector3(75, 60, 80), Vector3(0, 4, -35)],
-	["04_terrasse_jardins", Vector3(0, 10.5, -14), Vector3(0, 16, -75)],
-	["05_palais_vers_ville", Vector3(0, 27, -72), Vector3(0, 0, 25)],
-	["06_profil_ouest", Vector3(-70, 42, 45), Vector3(0, 8, -40)],
+	["01_porte_sud", Vector3(0, 18, 108), Vector3(0, 4, 20)],
+	["02_place_fontaine", Vector3(-6, 5, 48), Vector3(2, 2, 28)],
+	["03_grand_marche", Vector3(12, 8, 40), Vector3(42, 0, 28)],
+	["04_vue_aerienne", Vector3(105, 85, 115), Vector3(0, 4, -20)],
+	["05_domaine_est", Vector3(6, 20, -10), Vector3(42, 7, -40)],
+	["06_terrasse_the_vue", Vector3(41, 10.2, -4.2), Vector3(10, 0, 40)],
+	["07_quartier_nobles_ouest", Vector3(-4, 18, -12), Vector3(-40, 7, -45)],
+	["08_palais_vers_ville", Vector3(0, 27, -72), Vector3(0, 0, 25)],
 ]
 
 func run(t) -> void:

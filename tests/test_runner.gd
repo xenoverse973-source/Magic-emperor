@@ -87,6 +87,33 @@ func view(from: Vector3, look_at_point: Vector3) -> void:
 	cam.make_current()
 	await wait(3)
 
+## Fait marcher le joueur jusqu'à `target` (x, z) en orientant la caméra.
+## Renvoie false s'il reste bloqué ou n'arrive pas à temps.
+func walk_to(target: Vector3, sprint := true, max_frames := 1200, radius := 1.2) -> bool:
+	var p = player()
+	Input.action_press("move_forward")
+	if sprint:
+		Input.action_press("sprint")
+	var ok := false
+	var last: Vector3 = p.global_position
+	for f in max_frames:
+		var d: Vector3 = target - p.global_position
+		d.y = 0
+		if d.length() < radius:
+			ok = true
+			break
+		p.cam_pivot.rotation.y = atan2(-d.x, -d.z)
+		await get_tree().physics_frame
+		if f % 45 == 44:
+			if p.global_position.distance_to(last) < 0.3:
+				log_line("  bloqué en %s en allant vers %s" % [p.debug_state().position, target])
+				break
+			last = p.global_position
+	Input.action_release("move_forward")
+	Input.action_release("sprint")
+	await wait(2)
+	return ok
+
 func check(cond: bool, msg: String) -> void:
 	if cond:
 		log_line("OK    " + msg)

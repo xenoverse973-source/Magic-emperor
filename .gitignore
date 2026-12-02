@@ -2,3 +2,5 @@
 /android/
 *.tmp
 tests/output/
+tools/anim/clips/.cache/
+__pycache__/

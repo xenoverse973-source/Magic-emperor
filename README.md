@@ -36,4 +36,9 @@ Area3D invisibles (groupe `zones`), elles peuvent se chevaucher : la plus petite
 - `rig.gd` : **squelette commun** (135 os) = les 56 os du profil humanoïde standard de Godot (compatibilité avec toute animation mocap retargetée) + torsions, visage complet, doigts, chaînes de cheveux et de vêtements, points d'attache, points de démembrement (`CUTS`).
 - `character.gd` : personnage animé — modèle importé s'il existe, sinon corps provisoire original ; animations (repos, marche, course, saut, chute, escalade, nage, accroupi) ; ressorts des cheveux/vêtements ; clignement ; `detach("bras_gauche")` pour le démembrement.
 - `registry.gd` : registre des personnages et emplacement des modèles (ex. Zhuo Fan : `assets/characters/zhuo_fan/`, voir LISEZMOI).
-Tests : `skeleton_check` (structure, animations, ressorts, démembrement), `character_tour` (captures).
+- `poses.gd` : animations procédurales du plan marquées `None` dans `tools/anim/plan.py` (méditation, lévitation, vol, sceaux, dégainer/rengainer, anneau de stockage, alchimie, gravure de formation, manger, lire, gestes…).
+- `anim_names.gd` : animations qui bouclent et postures (partagé avec l'import des clips).
+- Clips Higgsfield : `python tools/anim/fetch_clips.py` puis `tools/run_test.sh import_anims` (voir `tools/anim/clips/LISEZMOI.md`). Un clip importé remplace l'animation procédurale du même nom.
+- Actions : `character.play_action("light_1")`, `play_action("meditate")` (posture tenue jusqu'à `stop_action()` ou un déplacement), signal `action_finished`. `set_locomotion` choisit marche / course / sprint, pas chassés, recul, saut / phase aérienne / chute / atterrissage, nage / surplace, escalade / suspension, accroupi (`crouching`), avec `run_start` / `run_stop` quand ils existent.
+
+Tests : `skeleton_check` (structure, animations, ressorts, démembrement), `locomotion_check` (allures et actions, sans rendu), `character_tour` et `anim_tour` (captures ; `ANIMS=meditate,fly FRACS=0.3,0.6`), `pose_diag` (positions des mains/pieds, `ANIMS=… FRAC=0.3`).

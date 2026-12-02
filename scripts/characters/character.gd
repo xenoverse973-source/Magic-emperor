@@ -3,15 +3,20 @@ extends Node3D
 ##
 ##  - Modèle : si un modèle importé existe pour ce personnage (registry.gd), il est
 ##    utilisé ; sinon un CORPS PROVISOIRE original, fait de segments attachés aux os.
-##  - Animations : générées à partir du repos réel du squelette (repos, marche,
-##    course, saut, chute, escalade, nage, accroupi…). Elles seront remplacées par
-##    de la capture de mouvement importée sur le même profil humanoïde.
+##  - Animations : clips reciblés (assets/animations, voir tools/anim/clips/LISEZMOI.md)
+##    et, à défaut, animations procédurales générées à partir du repos réel du
+##    squelette (locomotion ici, méditation/vol/sceaux/épée/gestes dans poses.gd).
+##  - Locomotion : set_locomotion() choisit marche/course/sprint, pas chassés,
+##    marche arrière, saut/chute/atterrissage, nage, escalade, accroupi.
+##  - Actions : play_action("light_1"), play_action("meditate")… (stop_action()).
 ##  - Ressorts : cheveux et vêtements suivent les mouvements avec inertie.
 ##  - Démembrement : detach("bras_gauche"…) détache un morceau en objet physique.
 ## Le personnage regarde vers +Z local.
 
 const Rig := preload("res://scripts/characters/rig.gd")
 const Registry := preload("res://scripts/characters/registry.gd")
+const Poses := preload("res://scripts/characters/poses.gd")
+const AnimNames := preload("res://scripts/characters/anim_names.gd")
 
 @export var character_id := "heros_provisoire"
 
@@ -131,6 +136,8 @@ func _legs(thigh_l: float, thigh_r: float, knee_l: float, knee_r: float) -> Dict
 
 ## Pose au temps t (cycle normalisé 0..1) pour chaque animation.
 func _pose(name: String, t: float) -> Dictionary:
+	if not ANIMS.has(name):
+		return Poses.pose(name, t)
 	var s := sin(t * TAU)
 	var c := cos(t * TAU)
 	var p := {}
@@ -184,6 +191,37 @@ func _pose(name: String, t: float) -> Dictionary:
 	p["_hips_y"] = hips_y
 	return p
 
+## Complète une pose : chaque animation procédurale pilote le tronc, les bras, les
+## jambes, la mâchoire et les doigts. Sinon, un os non animé garderait la pose de
+## l'animation précédente (dos resté penché, doigts restés serrés…).
+const _TORSO := [["Spine", "Hips"], ["Chest", "Spine"], ["UpperChest", "Chest"], ["Neck", "UpperChest"], ["Head", "Neck"], ["Jaw", "Head"]]
+func _complete_pose(p: Dictionary) -> Dictionary:
+	if not p.has("Hips"):
+		p["Hips"] = Basis.IDENTITY
+	for pair in _TORSO:
+		if not p.has(pair[0]):
+			p[pair[0]] = p[pair[1]]
+	var down := _arms_down(0.05, 0.05, 0.05, 0.05, -0.15, -0.15)
+	for side in ["Left", "Right"]:
+		if not p.has(side + "UpperArm"):
+			for b in ["UpperArm", "LowerArm", "Hand"]:
+				p[side + b] = down[side + b]
+		if not p.has(side + "LowerArm"):
+			p[side + "LowerArm"] = p[side + "UpperArm"]
+		if not p.has(side + "Hand"):
+			p[side + "Hand"] = p[side + "LowerArm"]
+		for f in ["Thumb", "Index", "Middle", "Ring", "Little"]:
+			for part in (["Metacarpal", "Proximal", "Distal"] if f == "Thumb" else ["Proximal", "Intermediate", "Distal"]):
+				if not p.has(side + f + part):
+					p[side + f + part] = p[side + "Hand"]
+		if not p.has(side + "UpperLeg"):
+			p[side + "UpperLeg"] = Basis.IDENTITY
+		if not p.has(side + "LowerLeg"):
+			p[side + "LowerLeg"] = p[side + "UpperLeg"]
+		if not p.has(side + "Foot"):
+			p[side + "Foot"] = p[side + "LowerLeg"]
+	return p
+
 const ANIMS := {"idle": 3.2, "walk": 1.05, "run": 0.68, "jump": 0.6, "fall": 1.0, "climb": 1.1, "swim": 1.4, "crouch": 1.0}
 
 func _build_animations() -> void:
@@ -194,17 +232,19 @@ func _build_animations() -> void:
 	var lib := AnimationLibrary.new()
 	var skel_path := String(skeleton.get_parent().get_path_to(skeleton))
 	var hips_rest := skeleton.get_bone_rest(skeleton.find_bone("Hips")).origin
-	for name in ANIMS:
+	var lengths := ANIMS.duplicate()
+	lengths.merge(Poses.LENGTHS)
+	for name in lengths:
 		var a := Animation.new()
-		a.length = ANIMS[name]
-		a.loop_mode = Animation.LOOP_LINEAR if name not in ["jump"] else Animation.LOOP_NONE
-		var frames := 16
+		a.length = lengths[name]
+		a.loop_mode = Animation.LOOP_LINEAR if AnimNames.loops(name) else Animation.LOOP_NONE
+		var frames := maxi(16, int(a.length * 12.0))
 		var tracks := {}
 		var pos_track := a.add_track(Animation.TYPE_POSITION_3D)
 		a.track_set_path(pos_track, "%s:Hips" % skel_path)
 		for f in frames + 1:
 			var t := float(f) / frames
-			var raw := _pose(name, t)
+			var raw := _complete_pose(_pose(name, t))
 			var pose := _to_local(raw)
 			for bone in pose:
 				if not tracks.has(bone):
@@ -216,6 +256,7 @@ func _build_animations() -> void:
 		lib.add_animation(name, a)
 	_load_mocap(lib, skel_path)
 	anim.add_animation_library("", lib)
+	anim.animation_finished.connect(_on_animation_finished)
 
 ## Animations reciblées (Higgsfield/Meshy…) : remplacent les procédurales du même nom.
 ## Voir tools/anim/clips/LISEZMOI.md.
@@ -251,28 +292,152 @@ func play(name: String, blend := 0.2) -> void:
 		anim.play(name, blend)
 	state = name
 
+func has_anim(name: String) -> bool:
+	return anim != null and anim.has_animation(name)
+
+## Durée d'une animation (procédurale ou importée), 0 si absente.
+func anim_length(name: String) -> float:
+	return anim.get_animation(name).length if has_anim(name) else 0.0
+
+## Première animation disponible de la liste.
+func _pick(names: Array) -> String:
+	for n in names:
+		if has_anim(n):
+			return n
+	return names[-1]
+
+# --- Actions (attaques, gestes, postures…) -----------------------------------------
+
+signal action_finished(name: String)
+
+var action := ""                 ## action en cours ("" = locomotion)
+var _action_interruptible := true
+var crouching := false           ## posé par le contrôleur (accroupi)
+
+## Joue une action du plan (tools/anim/plan.py) : attaque, coup reçu, geste,
+## posture (méditation, lecture…). Les postures bouclent jusqu'à stop_action()
+## ou jusqu'à ce que le personnage se déplace (si interruptible).
+## Renvoie false si l'animation n'existe pas (clip pas encore importé).
+func play_action(name: String, interruptible := true, blend := 0.15) -> bool:
+	if not has_anim(name):
+		return false
+	action = name
+	_action_interruptible = interruptible
+	anim.speed_scale = 1.0
+	if anim.current_animation == name:
+		anim.seek(0.0, true)
+	anim.play(name, blend)
+	state = name
+	return true
+
+func stop_action() -> void:
+	if action != "":
+		var n := action
+		action = ""
+		action_finished.emit(n)
+
+func _on_animation_finished(name: String) -> void:
+	if name == action and name not in AnimNames.POSTURES:
+		stop_action()
+
+# --- Locomotion -------------------------------------------------------------------
+
+## Vitesse (m/s) à laquelle chaque allure est jouée à vitesse normale. Les clips
+## importés sont « sur place » : ces valeurs règlent le glissement des pieds.
+const GAIT_SPEED := {"walk": 1.6, "walk_back": 1.4, "strafe_left": 2.0, "strafe_right": 2.0,
+	"crouch_walk": 1.2, "run": 4.8, "sprint": 8.0, "injured_walk": 1.2}
+const PROC_GAIT_SPEED := {"walk": 4.5, "run": 9.0, "strafe_left": 3.0, "strafe_right": 3.0}
+
+var _was_on_floor := true
+var _air_min_vy := 0.0
+var _gait := "idle"
+
+func _gait_speed(name: String) -> float:
+	if name in mocap:
+		return GAIT_SPEED.get(name, 4.0)
+	return PROC_GAIT_SPEED.get(name, GAIT_SPEED.get(name, 4.0))
+
 ## Appelé par le contrôleur du joueur (ou d'un PNJ) à chaque image.
 func set_locomotion(velocity: Vector3, on_floor: bool, climbing: bool, swimming: bool) -> void:
 	_vel = velocity
 	var hs := Vector2(velocity.x, velocity.z).length()
-	if climbing:
-		play("climb")
-		anim.speed_scale = clampf(velocity.length() / 2.6, 0.0, 1.6)
-	elif swimming:
-		play("swim")
-		anim.speed_scale = 0.6 + hs / 4.0
-	elif not on_floor:
-		play("jump" if velocity.y > 0.5 else "fall")
-		anim.speed_scale = 1.0
-	elif hs > 6.0:
-		play("run")
-		anim.speed_scale = hs / 9.0
-	elif hs > 0.3:
-		play("walk")
-		anim.speed_scale = hs / 4.5
+	var grounded := on_floor and not climbing and not swimming
+	# Atterrissage.
+	var landed := grounded and not _was_on_floor
+	var fall_speed := -_air_min_vy
+	if not on_floor and not climbing and not swimming:
+		_air_min_vy = minf(_air_min_vy, velocity.y)
 	else:
-		play("idle")
+		_air_min_vy = 0.0
+	var took_off := _was_on_floor and not on_floor and not climbing and not swimming and velocity.y > 0.5
+	_was_on_floor = on_floor or climbing or swimming
+	if landed and action == "":
+		if fall_speed > 12.0 and play_action(_pick(["land_hard", "land"]), false, 0.05):
+			return
+		if fall_speed > 5.0 and hs < 3.0 and play_action("land", true, 0.05):
+			return
+	# Action en cours : un déplacement interrompt les actions interruptibles.
+	if action != "":
+		var moving := hs > 0.6 or climbing or swimming or (not on_floor and velocity.y < -3.0)
+		if _action_interruptible and moving:
+			stop_action()
+		else:
+			anim.speed_scale = 1.0
+			return
+	var prev := _gait
+	if climbing:
+		_gait = "climb" if velocity.length() > 0.2 or not has_anim("hang") else "hang"
+		play(_gait)
+		anim.speed_scale = clampf(velocity.length() / 2.6, 0.0, 1.6) if _gait == "climb" else 1.0
+	elif swimming:
+		_gait = "swim" if hs > 0.4 or not has_anim("swim_idle") else "swim_idle"
+		play(_gait)
+		anim.speed_scale = (0.6 + hs / 4.0) if _gait == "swim" else 1.0
+	elif not on_floor:
 		anim.speed_scale = 1.0
+		if took_off:
+			_gait = "jump"
+		elif velocity.y > 0.5:
+			# Après l'impulsion (jump, non bouclée) : phase aérienne montante.
+			var jumping := anim.current_animation == "jump" and anim.current_animation_position < anim_length("jump") - 0.05
+			_gait = "jump" if jumping or not has_anim("jump_air") else "jump_air"
+		else:
+			_gait = "fall"
+		play(_gait, 0.12)
+	elif crouching:
+		_gait = _pick(["crouch_walk", "crouch"]) if hs > 0.3 else "crouch"
+		play(_gait)
+		anim.speed_scale = clampf(hs / _gait_speed(_gait), 0.5, 2.0) if hs > 0.3 else 1.0
+	elif hs > 0.3:
+		_gait = _ground_gait(velocity, hs)
+		# Départ arrêté vers la course : impulsion (run_start), interruptible.
+		if prev in ["idle", "land"] and _gait in ["run", "sprint"] and play_action("run_start", false, 0.1):
+			return
+		play(_gait, 0.25)
+		anim.speed_scale = clampf(hs / _gait_speed(_gait), 0.5, 2.2)
+	else:
+		_gait = "idle"
+		# Arrêt après une course : run_stop (s'il existe), sinon repos.
+		if prev in ["run", "sprint"] and play_action("run_stop", true, 0.1):
+			return
+		play("idle", 0.3)
+		anim.speed_scale = 1.0
+
+## Allure au sol selon la vitesse et la direction (repère du personnage, +Z = avant).
+func _ground_gait(velocity: Vector3, hs: float) -> String:
+	var local_v := global_transform.basis.inverse() * velocity
+	var fwd := local_v.z
+	var side := local_v.x
+	if fwd < -0.5 * hs:
+		return _pick(["walk_back", "walk"])
+	if absf(side) > 0.7 * hs and hs < 6.0:
+		return _pick(["strafe_left" if side > 0.0 else "strafe_right", "walk"])
+	if "run" in mocap:
+		# Clips importés : vraies allures marche / course / sprint.
+		if hs > 7.0:
+			return _pick(["sprint", "run"])
+		return "run" if hs > 2.8 else "walk"
+	return "run" if hs > 6.0 else "walk"
 
 # --- Ressorts : cheveux et vêtements ------------------------------------------------
 

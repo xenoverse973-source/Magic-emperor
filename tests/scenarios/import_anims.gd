@@ -4,10 +4,11 @@ extends RefCounted
 
 const Retarget := preload("res://scripts/characters/retarget.gd")
 const Rig := preload("res://scripts/characters/rig.gd")
-const NO_LOOP := ["jump", "land", "attack", "death"]
+const AnimNames := preload("res://scripts/characters/anim_names.gd")
 
 func run(t) -> void:
 	var dir := DirAccess.open("res://tools/anim/clips")
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://assets/animations"))
 	var target := Rig.build()
 	var n := 0
 	for f in dir.get_files():
@@ -39,7 +40,7 @@ func run(t) -> void:
 			if c != "RESET":
 				clip = c
 				break
-		var loop := not NO_LOOP.any(func(k): return name.begins_with(k))
+		var loop := AnimNames.loops(name)   # liste partagée avec character.gd
 		var a := Retarget.convert(root, clip, target, "Skeleton3D", 30.0, true, loop)
 		var err := ResourceSaver.save(a, "res://assets/animations/%s.res" % name)
 		t.check(err == OK, "  -> assets/animations/%s.res (%.2f s, %d pistes)" % [name, a.length, a.get_track_count()])

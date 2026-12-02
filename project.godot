@@ -22,3 +22,26 @@ anti_aliasing/quality/msaa_3d=2
 [filesystem]
 
 import/blender/enabled=false
+
+[shader_globals]
+
+weather_wind={
+"type": "vec4",
+"value": Vector4(1, 0, 0.2, 0)
+}
+weather_time={
+"type": "float",
+"value": 0.0
+}
+wet_map={
+"type": "sampler2D",
+"value": ""
+}
+wet_bounds={
+"type": "vec4",
+"value": Vector4(-2200, -1200, 0.000294, 0.000278)
+}
+weather_sky={
+"type": "vec4",
+"value": Vector4(0.7, 0.7, 0.75, 1)
+}

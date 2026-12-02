@@ -12,6 +12,7 @@ const Kit := preload("res://scripts/city/kit.gd")
 const L := preload("res://scripts/world/layout.gd")
 const FL := preload("res://scripts/world/forest_layout.gd")
 const Forest := preload("res://scripts/world/forest.gd")
+const Weather := preload("res://scripts/world/weather.gd")
 
 ## Bornes du terrain (multiples de 200 m = un morceau).
 const X0 := -2200.0
@@ -64,8 +65,17 @@ func _ready() -> void:
 	_fields()
 	_viewpoint_shrine()
 	_forest()
+	weather = Weather.new()
+	weather.name = "Weather"
+	add_child(weather)
+	weather.setup(self, environment, sun, sky_material)
 
 # --- Ambiance -------------------------------------------------------------------
+
+var environment: Environment
+var sky_material: ProceduralSkyMaterial
+var sun: DirectionalLight3D
+var weather: Node3D
 
 func _sky_and_light() -> void:
 	var sky_mat := ProceduralSkyMaterial.new()
@@ -96,7 +106,9 @@ func _sky_and_light() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
-	var sun := DirectionalLight3D.new()
+	environment = env
+	sky_material = sky_mat
+	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-30, 28, 0)
 	sun.light_color = Color(1.0, 0.84, 0.64)
 	sun.light_energy = 1.3
@@ -236,9 +248,7 @@ func height_at(x: float, z: float) -> float:
 # --- Maillage du terrain par morceaux ---------------------------------------------
 
 func _terrain_chunks() -> void:
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.roughness = 1.0
+	var m := Kit.Wet.material(Color.WHITE, {"vertex_color": true, "roughness": 1.0})
 	for ci in NX / CHUNK:
 		for cj in NZ / CHUNK:
 			_chunk(ci * CHUNK, cj * CHUNK, m)

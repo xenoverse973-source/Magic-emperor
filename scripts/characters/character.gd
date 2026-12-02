@@ -17,6 +17,7 @@ const Rig := preload("res://scripts/characters/rig.gd")
 const Registry := preload("res://scripts/characters/registry.gd")
 const Poses := preload("res://scripts/characters/poses.gd")
 const AnimNames := preload("res://scripts/characters/anim_names.gd")
+const Weather := preload("res://scripts/world/weather.gd")
 
 @export var character_id := "heros_provisoire"
 
@@ -28,6 +29,15 @@ var _springs := {}                  # chaîne -> [angle_x, vitesse_x, angle_z, v
 var _attachments := {}              # os -> BoneAttachment3D (corps provisoire)
 var _cut := {}                      # os détachés
 var _time := 0.0
+
+## Humidité des vêtements et des cheveux (0 = sec, 1 = trempé). Monte sous la
+## pluie (pas à l'abri), d'un coup en nageant ; sèche en quelques minutes.
+var wetness := 0.0
+var _sheltered := false
+var _shelter_check := 0.0
+var _wet_mats: Array = []     # [matériau dupliqué, couleur d'origine, rugosité d'origine]
+var _wet_applied := -1.0
+var _wet_mesh_count := -1
 var _rest_global := {}              # os -> Basis globale au repos
 var _blink := 0.0
 
@@ -439,19 +449,81 @@ func _ground_gait(velocity: Vector3, hs: float) -> String:
 		return "run" if hs > 2.8 else "walk"
 	return "run" if hs > 6.0 else "walk"
 
+# --- Météo : vêtements mouillés --------------------------------------------------------
+
+## Trempe d'un coup (baignade).
+func soak() -> void:
+	wetness = 1.0
+
+func _update_wetness(delta: float) -> void:
+	var w = Weather.current
+	if w == null:
+		return
+	_shelter_check -= delta
+	if _shelter_check <= 0.0:
+		_shelter_check = 0.5 + randf() * 0.2
+		_sheltered = w.is_sheltered(global_position + Vector3(0, 2.1, 0))
+	var r: float = 0.0 if _sheltered else w.rain_at(Vector2(global_position.x, global_position.z))
+	if r > 0.02:
+		wetness = minf(1.0, wetness + r * delta / 20.0)    # trempé en ~20 s de forte pluie
+	else:
+		wetness = maxf(0.0, wetness - delta / 240.0)       # sec en ~4 min
+	if absf(wetness - _wet_applied) > 0.01:
+		_apply_wetness()
+
+func _apply_wetness() -> void:
+	var meshes := find_children("*", "MeshInstance3D", true, false)
+	if meshes.size() != _wet_mesh_count:
+		_wet_mesh_count = meshes.size()
+		_wet_mats.clear()
+		for mi in meshes:
+			if mi.mesh == null:
+				continue
+			for si in mi.mesh.get_surface_count():
+				var m = mi.get_active_material(si)
+				if m is StandardMaterial3D and m.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
+					var d: StandardMaterial3D
+					if m.has_meta("wet_base"):
+						d = m
+					else:
+						d = m.duplicate()
+						d.set_meta("wet_base", [m.albedo_color, m.roughness])
+						mi.set_surface_override_material(si, d)
+					_wet_mats.append(d)
+	_wet_applied = wetness
+	for d in _wet_mats:
+		var base: Array = d.get_meta("wet_base")
+		d.albedo_color = (base[0] as Color) * lerpf(1.0, 0.7, wetness)
+		d.roughness = lerpf(base[1], 0.48, wetness)
+		d.metallic_specular = lerpf(0.5, 0.62, wetness)
+
 # --- Ressorts : cheveux et vêtements ------------------------------------------------
 
 func _process(delta: float) -> void:
 	_time += delta
 	if skeleton == null:
 		return
+	_update_wetness(delta)
 	# Vitesse dans le repère du personnage : les chaînes traînent derrière le mouvement.
 	var local_v := global_transform.basis.inverse() * _vel
+	# Vent (météo) : pousse vêtements et cheveux, avec des battements en rafale.
+	# Mouillés, ils sont plus lourds : ils bougent moins et pendent.
+	var wv := Vector3.ZERO
+	if Weather.current:
+		wv = Weather.current.wind_at(Vector2(global_position.x, global_position.z))
+	var local_w := global_transform.basis.inverse() * wv
+	var wind_s := clampf(wv.length() / 14.0, 0.0, 1.0)
+	var free := 1.0 - wetness * 0.6
 	for chain in Rig.CHAINS:
 		var st: Array = _springs[chain]
 		var target_x := clampf(local_v.z * 0.07, -0.25, 1.1)          # avancer -> vers l'arrière
 		var target_z := clampf(-local_v.x * 0.05, -0.5, 0.5)
 		target_x += sin(_time * 1.7 + chain.length()) * 0.03            # brise légère
+		target_x += clampf(-local_w.z * 0.065, -0.9, 0.9) * free
+		target_z += clampf(local_w.x * 0.05, -0.6, 0.6) * free
+		var flutter: float = _time * (7.0 + (chain.length() % 4) * 1.3) + chain.length()
+		target_x += sin(flutter) * 0.07 * wind_s * free
+		target_z += cos(flutter * 1.3) * 0.05 * wind_s * free
 		if local_v.y < -1.0:
 			target_x -= 0.3                                             # en chute : se soulève
 		for k in [[0, 1, target_x], [2, 3, target_z]]:

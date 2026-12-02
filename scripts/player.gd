@@ -69,6 +69,8 @@ func _physics_process(delta: float) -> void:
 
 	var wl := water_level()
 	swimming = wl - global_position.y > swim_depth
+	if swimming and character:
+		character.soak()
 	if swimming:
 		has_swum = true
 	if swimming:

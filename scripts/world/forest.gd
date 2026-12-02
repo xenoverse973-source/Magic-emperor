@@ -15,6 +15,7 @@ extends Node3D
 const Kit := preload("res://scripts/city/kit.gd")
 const L := preload("res://scripts/world/layout.gd")
 const FL := preload("res://scripts/world/forest_layout.gd")
+const Wet := preload("res://scripts/world/wet.gd")
 
 const TREE_CHUNK := 160.0
 const SPACING := 9.0          # espacement moyen des arbres (grille perturbée)
@@ -229,6 +230,26 @@ func _add(name: String, near: Mesh, far: Mesh, trunk: Vector2) -> void:
 		mid = _mesh_mid(parts)
 		_last_parts = parts
 	models[name] = {"near": near, "mid": mid, "far": far, "trunk": trunk}
+	# Matériau météo : humidité + balancement dans le vent selon la famille.
+	var m := _mat_for(name)
+	for mesh in [near, mid, far]:
+		if mesh != null:
+			mesh.surface_set_material(0, m)
+
+## Arbres : sommet qui bouge de ~0,5 m par vent fort ; buissons et herbes moins.
+func _mat_for(name: String) -> Material:
+	var opts := {"vertex_color": true, "roughness": 1.0, "puddles": false}
+	if name.begins_with("chene") or name.begins_with("erable") or name.begins_with("bouleau"):
+		opts.merge({"sway": 0.55, "sway_height": 11.0})
+	elif name.begins_with("pin"):
+		opts.merge({"sway": 0.45, "sway_height": 13.0})
+	elif name == "geant":
+		opts.merge({"sway": 0.5, "sway_height": 18.0})
+	elif name.begins_with("buisson") or name.begins_with("fougere"):
+		opts.merge({"sway": 0.18, "sway_height": 2.0})
+	elif name == "herbe" or name.begins_with("fleur"):
+		opts.merge({"sway": 0.12, "sway_height": 0.6})
+	return Wet.material(Color.WHITE, opts)
 
 func _build_models() -> void:
 	# Chênes (3 variantes).

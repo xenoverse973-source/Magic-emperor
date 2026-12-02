@@ -17,6 +17,8 @@ const DOOR := Color(0.22, 0.10, 0.08)
 const GRASS := Color(0.36, 0.52, 0.22)
 const WATER := Color(0.20, 0.45, 0.55, 0.78)
 
+const Wet := preload("res://scripts/world/wet.gd")
+
 var root: Node3D
 var _mats := {}
 
@@ -25,7 +27,11 @@ func _init(parent: Node3D) -> void:
 
 # --- Matériaux ---------------------------------------------------------------
 
-func mat(c: Color, unshaded := false) -> StandardMaterial3D:
+## Matériau d'une couleur. Les surfaces opaques éclairées utilisent le matériau
+## météo (humidité, flaques : voir scripts/world/wet.gd).
+func mat(c: Color, unshaded := false) -> Material:
+	if not unshaded and c.a >= 1.0:
+		return Wet.material(c)
 	var key := [c, unshaded]
 	if _mats.has(key):
 		return _mats[key]
@@ -135,9 +141,8 @@ func roof(parent: Node3D, pos: Vector3, sx: float, sz: float, height: float, col
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
-	var m: StandardMaterial3D = mat(color).duplicate()
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mi.material_override = m
+	mi.material_override = Wet.material(color, {"cull_off": true, "puddles": false})
+	mi.add_to_group("roofs")
 	mi.position = pos
 	(parent if parent else root).add_child(mi)
 	# Faîtage + ornements d'extrémité.
@@ -295,6 +300,7 @@ func tree_tall(pos: Vector3, s: float, leaf: Color, parent: Node3D = null) -> vo
 
 func lantern_post(pos: Vector3, parent: Node3D = null) -> void:
 	var n := node(parent, pos)
+	n.add_to_group("lantern_posts")
 	box(n, Vector3(0, 0.3, 0), Vector3(0.7, 0.6, 0.7), STONE_DARK)
 	cylinder(n, Vector3(0, 1.6, 0), 0.12, 0.15, 2.4, WOOD, 6, true)
 	box(n, Vector3(0, 3.05, 0), Vector3(0.7, 0.8, 0.7), Color(1.0, 0.72, 0.36), false, true)
@@ -477,10 +483,7 @@ func terrace(poly: PackedVector2Array, top: float, base: float, top_color: Color
 		_tri(st, a3, b2, a2, nrm, LACQUER)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.roughness = 0.95
-	mi.material_override = m
+	mi.material_override = Wet.material(Color.WHITE, {"vertex_color": true, "roughness": 0.95})
 	root.add_child(mi)
 	mi.create_trimesh_collision()
 	return mi
@@ -500,10 +503,7 @@ func ribbon(pts: PackedVector2Array, width: float, y: float, color: Color) -> vo
 		_tri(st, Vector3(a.x + na.x, y, a.y + na.y), Vector3(b.x - nb.x, y, b.y - nb.y), Vector3(a.x - na.x, y, a.y - na.y), Vector3.UP, color)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.roughness = 0.95
-	mi.material_override = m
+	mi.material_override = Wet.material(Color.WHITE, {"vertex_color": true, "roughness": 0.95})
 	root.add_child(mi)
 
 ## Lissage d'une polyligne (Catmull-Rom), pour des rues courbes.
@@ -956,11 +956,8 @@ func roof_octagon(parent: Node3D, pos: Vector3, radius: float, height: float, co
 			_tri(st, a, c, d, Vector3.UP, color)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.roughness = 0.8
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mi.material_override = m
+	mi.material_override = Wet.material(Color.WHITE, {"vertex_color": true, "roughness": 0.8, "cull_off": true, "puddles": false})
+	mi.add_to_group("roofs")
 	mi.position = pos
 	(parent if parent else root).add_child(mi)
 

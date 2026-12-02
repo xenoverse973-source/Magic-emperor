@@ -50,3 +50,15 @@ Tests : `skeleton_check` (structure, animations, ressorts, démembrement), `loco
 - Escalade (`player.gd`) : toute pente trop raide pour marcher (> 45°) s'escalade ; si la montée bloque sur un rebord arrondi, le personnage tente de se hisser plus loin.
 - Tests : `forest_check` (sentiers dégagés et praticables, vue sur la ville, eau, escalade de la falaise, plan `tests/output/forest_check/plan.png`), `forest_tour` (captures, `ONLY=08` pour une seule vue), `forest_models` (triangles par modèle).
 
+
+## Monde complet
+Carte de référence du monde (100 x 100 km) et correspondance avec les coordonnées du jeu : `docs/monde/carte_monde_R02.md`.
+
+## Météo (régionale)
+- `scripts/world/weather.gd` : cellules d'averse / d'orage qui naissent, dérivent avec le vent et se dissipent (toutes les ~4 min en moyenne). Nuages voxel à 320-470 m (cumulus par beau temps, masses avec trouées et tours sur les orages), rideaux de pluie visibles de loin et d'en haut, éclairs, pluie autour de la caméra (pas au-dessus des nuages, pas sous un toit).
+- Carte d'humidité du monde (1 px = 32 m) : le sol se mouille vite sous la pluie et sèche en quelques minutes ; les flaques n'apparaissent qu'après ~5 min de forte pluie (jamais sous une pluie fine) et ondulent sous les gouttes.
+- `scripts/world/wet.gd` : shader commun à toutes les surfaces opaques (terrain, ville, forêt) : humidité, flaques avec reflet du ciel, balancement de la végétation dans le vent. Les surfaces sous un toit sont repérées au lancement et restent sèches.
+- Personnages (`character.gd`) : le vent pousse vêtements et cheveux (rafales) ; la pluie les mouille (plus sombres, plus brillants, plus lourds : ils bougent moins), la baignade trempe d'un coup, ils sèchent en ~4 min.
+- Lumière : soleil voilé, ciel gris, brouillard plus proche sous la pluie ; lanternes allumées quand il fait sombre (20 lumières réattribuées aux lanternes proches) ; éclairs qui illuminent la scène et les nuages. Au-dessus des nuages : plein soleil.
+- Touche F6 : clair -> venteux -> pluie -> averse -> orage autour du joueur. API : `Weather.current.set_preset(...)`, `rain_at`, `wind_at`, `wetness_at`, `is_sheltered`, `simulate(s)`, `snap()`.
+- Tests : `weather_check` (sans rendu), `weather_tour` (captures ; `ONLY=05,11` pour quelques vues).

@@ -3,10 +3,12 @@ extends RefCounted
 ## et recopie le MOUVEMENT sur le squelette commun du jeu (rig.gd).
 ##
 ## Principe : pour chaque os, on mesure de combien il a tourné par rapport à sa
-## pose de repos (en T), dans le repère du personnage, puis on applique la même
-## rotation à l'os correspondant de notre squelette (lui aussi en T). Les axes
-## locaux des deux squelettes peuvent être différents : seule la rotation « vue
-## du monde » est transférée. Le bassin reçoit aussi son déplacement vertical,
+## pose de repos, dans le repère du personnage, puis on applique la même
+## rotation à l'os correspondant de notre squelette. Les axes locaux des deux
+## squelettes peuvent être différents : seule la rotation « vue du monde » est
+## transférée. Les poses de repos peuvent aussi différer (source en A, bras à
+## demi baissés ; cible en T) : chaque os est d'abord aligné sur la direction de
+## repos de la source (rest_align), sinon les bras resteraient levés de ~45°. Le bassin reçoit aussi son déplacement vertical,
 ## remis à l'échelle de la taille de notre personnage.
 
 const Rig := preload("res://scripts/characters/rig.gd")
@@ -61,6 +63,21 @@ static func map_bones(src: Skeleton3D) -> Dictionary:
 			if by_name.has(c):
 				out[target] = by_name[c]
 				break
+	# Colonne : on suit la hiérarchie (Hips -> … -> Neck) plutôt que les noms, car
+	# selon l'outil « Spine » désigne la vertèbre du bas (Mixamo) ou du haut (Meshy).
+	if out.has("Hips") and out.has("Neck"):
+		var chain := []
+		var a := src.get_bone_parent(out["Neck"])
+		while a >= 0 and a != out["Hips"]:
+			chain.push_front(a)
+			a = src.get_bone_parent(a)
+		if a == out["Hips"] and chain.size() > 0:
+			for t in ["Spine", "Chest", "UpperChest"]:
+				out.erase(t)
+			var names := ["Spine", "Chest", "UpperChest"]
+			for k in mini(chain.size(), 3):
+				# 1 os -> Spine ; 2 -> Spine, Chest ; 3+ -> les 3 premiers (le haut est porté par UpperChest)
+				out[names[k]] = chain[k] if chain.size() <= 3 else chain[int(round(k * (chain.size() - 1) / 2.0))]
 	# Doigts : LeftIndexProximal / LeftHandIndex1 / index_01_l…
 	for side in ["Left", "Right"]:
 		for f in FINGERS:
@@ -77,6 +94,33 @@ static func map_bones(src: Skeleton3D) -> Dictionary:
 						if by_name.has(cand):
 							out[target] = by_name[cand]
 	return out
+
+## Os suivant dans la chaîne : sert à mesurer la direction de repos d'un os.
+const CHILD := {
+	"LeftShoulder": "LeftUpperArm", "LeftUpperArm": "LeftLowerArm", "LeftLowerArm": "LeftHand",
+	"RightShoulder": "RightUpperArm", "RightUpperArm": "RightLowerArm", "RightLowerArm": "RightHand",
+	"LeftUpperLeg": "LeftLowerLeg", "LeftLowerLeg": "LeftFoot", "LeftFoot": "LeftToes",
+	"RightUpperLeg": "RightLowerLeg", "RightLowerLeg": "RightFoot", "RightFoot": "RightToes",
+}
+
+## Rotation (repère personnage) qui amène la direction de repos de l'os cible sur
+## celle de l'os source. Identité si la chaîne n'est pas complète des deux côtés.
+static func rest_align(nm: String, map: Dictionary, srest: Array, target: Skeleton3D, trest: Array, C: Basis) -> Basis:
+	var child: String = CHILD.get(nm, "")
+	if child == "" and nm.ends_with("Hand"):
+		child = nm.replace("Hand", "MiddleProximal")
+	if child == "" or not map.has(nm) or not map.has(child):
+		return Basis.IDENTITY
+	var ti := target.find_bone(nm)
+	var tc := target.find_bone(child)
+	if ti < 0 or tc < 0:
+		return Basis.IDENTITY
+	var sd: Vector3 = C * (srest[map[child]].origin - srest[map[nm]].origin)
+	var td: Vector3 = trest[tc].origin - trest[ti].origin
+	if sd.length() < 0.0001 or td.length() < 0.0001:
+		return Basis.IDENTITY
+	var q := Quaternion(td.normalized(), sd.normalized())
+	return Basis(q)
 
 static func _rest_globals(sk: Skeleton3D) -> Array:
 	var g := []
@@ -120,6 +164,9 @@ static func convert(src_root: Node, clip: String, target: Skeleton3D, skel_path:
 		var nm := target.get_bone_name(i)
 		if map.has(nm):
 			order.append(nm)
+	var align := {}
+	for nm in order:
+		align[nm] = rest_align(nm, map, srest, target, trest, C)
 	var tracks := {}
 	for nm in order:
 		var tr := anim.add_track(Animation.TYPE_ROTATION_3D)
@@ -145,7 +192,7 @@ static func convert(src_root: Node, clip: String, target: Skeleton3D, skel_path:
 			var si: int = map[nm]
 			var g := src.get_bone_global_pose(si)
 			var d: Basis = g.basis.orthonormalized() * (srest[si].basis.orthonormalized()).inverse()
-			pose[nm] = C * d * Ci
+			pose[nm] = C * d * Ci * align[nm]
 		poses.append([time, pose])
 		var off := Vector3.ZERO
 		if map.has("Hips"):

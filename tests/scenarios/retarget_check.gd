@@ -86,18 +86,16 @@ func run(t) -> void:
 	var map := Retarget.map_bones(src)
 	t.check(map.size() == MIX.size(), "noms Mixamo reconnus : %d / %d" % [map.size(), MIX.size()])
 	var out := Retarget.convert(root, "walk", ours, "Skeleton3D", 16.0, false)
-	# Comparaison avec la marche d'origine.
-	var orig: Animation = ch.anim.get_animation("walk")
+	# Comparaison avec la marche PROCÉDURALE d'origine (l'animation « walk » du
+	# personnage peut être un clip importé : on recalcule la pose attendue).
 	var worst := 0.0
 	for nm in ["LeftUpperLeg", "RightLowerLeg", "LeftUpperArm", "RightLowerArm", "Chest", "Spine"]:
 		var to := out.find_track(NodePath("Skeleton3D:" + nm), Animation.TYPE_ROTATION_3D)
-		var tor := -1
-		for k in orig.get_track_count():
-			if String(orig.track_get_path(k)).ends_with(":" + nm):
-				tor = k
 		for u in [0.1, 0.35, 0.6, 0.85]:
+			var raw: Dictionary = ch._pose("walk", u)
+			var expected: Dictionary = Retarget.to_local(ours, rest, raw)
 			var q1: Quaternion = out.rotation_track_interpolate(to, u)
-			var q2: Quaternion = orig.rotation_track_interpolate(tor, u * orig.length)
+			var q2: Quaternion = expected[nm] if expected.has(nm) else Quaternion.IDENTITY
 			worst = maxf(worst, q1.angle_to(q2))
 	t.check(worst < 0.08, "pose reciblée = pose d'origine (écart max %.3f rad)" % worst)
 	var hy := out.find_track(NodePath("Skeleton3D:Hips"), Animation.TYPE_POSITION_3D)

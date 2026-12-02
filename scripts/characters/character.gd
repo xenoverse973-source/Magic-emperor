@@ -421,7 +421,8 @@ func set_locomotion(velocity: Vector3, on_floor: bool, climbing: bool, swimming:
 	elif hs > 0.3:
 		_gait = _ground_gait(velocity, hs)
 		# Départ arrêté vers la course : impulsion (run_start), interruptible.
-		if prev in ["idle", "land"] and _gait in ["run", "sprint"] and play_action("run_start", false, 0.1):
+		# (seulement avec un vrai clip : l'élan procédural détonne entre deux clips importés)
+		if prev in ["idle", "land"] and _gait in ["run", "sprint"] and ("run_start" in mocap or not "run" in mocap) and play_action("run_start", false, 0.1):
 			return
 		play(_gait, 0.25)
 		anim.speed_scale = clampf(hs / _gait_speed(_gait), 0.5, 2.2)

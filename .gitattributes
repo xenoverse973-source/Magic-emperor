@@ -12,3 +12,5 @@ assets/characters/**/*.glb !filter !diff !merge binary
 assets/characters/**/*.blend !filter !diff !merge binary
 assets/characters/**/*.png !filter !diff !merge binary
 assets/characters/**/*.jpg !filter !diff !merge binary
+docs/**/*.png !filter !diff !merge binary
+docs/**/*.jpg !filter !diff !merge binary

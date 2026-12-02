@@ -258,6 +258,11 @@ static func convert(src_root: Node, clip: String, target: Skeleton3D, skel_path:
 	var align := {}
 	for nm in order:
 		align[nm] = rest_align(nm, map, srest, target, trest, C)
+	# Main sans doigts dans la source : elle reçoit l'alignement de l'avant-bras,
+	# sinon le poignet reste plié de l'écart A/T (~40°) dans toutes les animations.
+	for side in ["Left", "Right"]:
+		if align.has(side + "Hand") and align.has(side + "LowerArm") and not map.has(side + "MiddleProximal"):
+			align[side + "Hand"] = align[side + "LowerArm"]
 	var tracks := {}
 	for nm in order:
 		var tr := anim.add_track(Animation.TYPE_ROTATION_3D)

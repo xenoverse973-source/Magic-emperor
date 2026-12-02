@@ -18,6 +18,7 @@ extends CharacterBody3D
 
 var swimming := false
 var climbing := false
+var _climb_stall := 0.0
 var wall_normal := Vector3.ZERO
 var has_climbed := false   # a grimpé au moins une fois (tests, quêtes)
 var has_swum := false   # a nagé au moins une fois (utile aux tests et aux quêtes)
@@ -139,8 +140,11 @@ func _ray(from: Vector3, to: Vector3) -> Dictionary:
 	q.exclude = [get_rid()]
 	return get_world_3d().direct_space_state.intersect_ray(q)
 
+## Paroi escaladable : tout ce qui est trop raide pour marcher (> 45°, la limite
+## du sol du CharacterBody3D). Pas de « zone morte » où l'on ne peut ni marcher
+## ni grimper.
 func _is_wall(n: Vector3) -> bool:
-	return absf(n.y) < 0.45
+	return absf(n.y) < 0.70
 
 func _try_start_climb(dir: Vector3) -> bool:
 	var chest := _ray(global_position + Vector3.UP * 1.3, global_position + Vector3.UP * 1.3 + dir * 0.9)
@@ -187,14 +191,27 @@ func _climb(delta: float, input: Vector2) -> void:
 		var head := _ray(global_position + Vector3.UP * 2.0, global_position + Vector3.UP * 2.0 - wall_normal * 1.4)
 		if head.is_empty() and _try_mantle(wall_normal, climb_reach):
 			return
+	var y_before := global_position.y
 	move_and_slide()
+	# Bloqué en montant (rebord arrondi d'une falaise, bosse) : on tente de se
+	# hisser un peu plus loin et plus haut.
+	if input.y < -0.1 and global_position.y - y_before < spd * delta * 0.2:
+		_climb_stall += delta
+		if _climb_stall > 0.25:
+			_climb_stall = 0.0
+			for fwd in [0.9, 1.4, 2.0, 2.6]:
+				if _try_mantle(wall_normal, climb_reach + 1.0, fwd):
+					return
+	else:
+		_climb_stall = 0.0
 	# Descente jusqu'au sol : on lâche.
 	if input.y > 0.1 and is_on_floor():
 		climbing = false
 
 ## Se hisser sur le dessus d'un rebord situé devant (à l'opposé de `n`).
-func _try_mantle(n: Vector3, reach: float) -> bool:
-	var probe := global_position - n * 0.9 + Vector3.UP * (reach + 0.6)
+func _try_mantle(n: Vector3, reach: float, fwd := 0.9) -> bool:
+	var flat := Vector3(n.x, 0, n.z).normalized() if Vector2(n.x, n.z).length() > 0.1 else n
+	var probe := global_position - flat * fwd + Vector3.UP * (reach + 0.6)
 	var top := _ray(probe, probe + Vector3.DOWN * (reach + 1.2))
 	if top.is_empty() or top.normal.y < 0.6:
 		return false

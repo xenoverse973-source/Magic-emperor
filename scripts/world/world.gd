@@ -1,7 +1,8 @@
 extends Node3D
-## Monde ouvert autour de la ville : 2,4 km x 2,4 km (première tranche du monde).
-## Tout ce qu'on voit est réel et accessible : collines, montagnes, falaise et
-## cascade, rivière, canal, lac, champs, quais.
+## Monde ouvert autour de la ville : 3,4 km x 3,6 km (première tranche du monde),
+## agrandi au sud-ouest pour la forêt (forest_layout.gd / forest.gd).
+## Tout ce qu'on voit est réel et accessible : collines, montagnes, falaises et
+## cascades, rivière, canal, lac, ruisseau, champs, quais, forêt.
 ##
 ## Terrain = grille de hauteurs (cellules de 4 m) découpée en morceaux de 200 m,
 ## chacun avec son maillage et sa collision. Cette découpe est la base du futur
@@ -9,15 +10,22 @@ extends Node3D
 
 const Kit := preload("res://scripts/city/kit.gd")
 const L := preload("res://scripts/world/layout.gd")
+const FL := preload("res://scripts/world/forest_layout.gd")
+const Forest := preload("res://scripts/world/forest.gd")
 
-const HALF := 1200.0
+## Bornes du terrain (multiples de 200 m = un morceau).
+const X0 := -2200.0
+const X1 := 1200.0
+const Z0 := -1200.0
+const Z1 := 2400.0
 const CELL := 4.0
 const CHUNK := 50
 const RIVER_HW := 9.0
 const LAKE_C := L.LAKE
 const LAKE_R := L.LAKE_R
 
-var N := int(HALF * 2.0 / CELL)
+var NX := int((X1 - X0) / CELL)
+var NZ := int((Z1 - Z0) / CELL)
 var heights := PackedFloat32Array()
 var river_pts := PackedVector2Array()
 var river_lvl := PackedFloat32Array()
@@ -55,6 +63,7 @@ func _ready() -> void:
 	_docks()
 	_fields()
 	_viewpoint_shrine()
+	_forest()
 
 # --- Ambiance -------------------------------------------------------------------
 
@@ -98,7 +107,7 @@ func _sky_and_light() -> void:
 # --- Champs de distance (rivière, canal) ------------------------------------------
 
 func _distance_field(pts: PackedVector2Array, reach: float) -> PackedFloat32Array:
-	var cnt := (N + 1) * (N + 1)
+	var cnt := (NX + 1) * (NZ + 1)
 	var dist := PackedFloat32Array()
 	dist.resize(cnt)
 	dist.fill(1e9)
@@ -108,14 +117,14 @@ func _distance_field(pts: PackedVector2Array, reach: float) -> PackedFloat32Arra
 	var rc := int(reach / CELL)
 	for si in pts.size():
 		var p := pts[si]
-		var ci := int((p.x + HALF) / CELL)
-		var cj := int((p.y + HALF) / CELL)
-		for i in range(maxi(ci - rc, 0), mini(ci + rc, N) + 1):
-			var x := -HALF + i * CELL
-			for j in range(maxi(cj - rc, 0), mini(cj + rc, N) + 1):
-				var z := -HALF + j * CELL
+		var ci := int((p.x - X0) / CELL)
+		var cj := int((p.y - Z0) / CELL)
+		for i in range(maxi(ci - rc, 0), mini(ci + rc, NX) + 1):
+			var x := X0 + i * CELL
+			for j in range(maxi(cj - rc, 0), mini(cj + rc, NZ) + 1):
+				var z := Z0 + j * CELL
 				var d := Vector2(x, z).distance_to(p)
-				var idx := i * (N + 1) + j
+				var idx := i * (NZ + 1) + j
 				if d < dist[idx]:
 					dist[idx] = d
 					idxs[idx] = si
@@ -135,23 +144,39 @@ func _natural(x: float, z: float, river_d: float) -> float:
 	var n2 := _noise_b.get_noise_2d(x, z) * 0.5 + 0.5
 	var hills := smoothstep(1.25, 2.6, r) * 55.0 * (0.35 + 1.0 * n1)
 	var mountains := smoothstep(2.6, 5.5, r) * 230.0 * (0.25 + 0.9 * n2)
-	var edge := smoothstep(1000.0, 1195.0, maxf(absf(x), absf(z))) * 220.0
+	# Forêt (sud-ouest) : sol vallonné de 6 à 34 m au lieu des montagnes.
+	var fm := FL.relief_mask(x, z, _noise_a.get_noise_2d(x * 1.7 + 500.0, z * 1.7))
+	var forest_ground := 6.0 + 22.0 * n1 + 6.0 * (_noise_c.get_noise_2d(x * 0.35, z * 0.35) * 0.5 + 0.5)
+	var relief := lerpf(hills + mountains, forest_ground, fm)
+	var bd := minf(minf(x - X0, X1 - x), minf(z - Z0, Z1 - z))
+	var edge := (1.0 - smoothstep(5.0, 200.0, bd)) * 220.0
 	var small := _noise_c.get_noise_2d(x, z) * 2.2 * smoothstep(1.05, 1.5, r)
-	var h := (hills + mountains) * lerpf(0.12, 1.0, valley) + edge + small
+	var h := relief * lerpf(0.12, 1.0, valley) + edge + small
 	h = lerpf(0.0, h, smoothstep(1.0, 1.18, r))       # ville aplanie à y = 0
+	# Falaise du Panorama et pitons rocheux.
+	h += FL.plateau(x, z, cliff_jitter(x, z))
+	h += FL.pillars(x, z)
 	# Falaise de la cascade (nord-ouest, hors les murs).
 	var cd := Vector2(x, z).distance_to(L.CLIFF)
 	h += 48.0 * (1.0 - smoothstep(30.0, 50.0, cd)) + 8.0 * (1.0 - smoothstep(50.0, 110.0, cd))
 	return h
 
+## Poids de la forêt (0..1), lisière découpée par le bruit.
+func forest_weight(x: float, z: float) -> float:
+	return FL.mask(x, z, _noise_a.get_noise_2d(x * 1.7 + 500.0, z * 1.7))
+
+## Bruit qui découpe le rebord et les flancs de la falaise.
+func cliff_jitter(x: float, z: float) -> float:
+	return _noise_c.get_noise_2d(x * 0.6, z * 0.6) * 14.0
+
 func _heightfield() -> void:
-	var cnt := (N + 1) * (N + 1)
+	var cnt := (NX + 1) * (NZ + 1)
 	heights.resize(cnt)
-	for i in N + 1:
-		var x := -HALF + i * CELL
-		for j in N + 1:
-			var z := -HALF + j * CELL
-			heights[i * (N + 1) + j] = _natural(x, z, _rdist[i * (N + 1) + j])
+	for i in NX + 1:
+		var x := X0 + i * CELL
+		for j in NZ + 1:
+			var z := Z0 + j * CELL
+			heights[i * (NZ + 1) + j] = _natural(x, z, _rdist[i * (NZ + 1) + j])
 	river_lvl.resize(river_pts.size())
 	for si in river_pts.size():
 		var p := river_pts[si]
@@ -159,11 +184,11 @@ func _heightfield() -> void:
 		if si > 0:
 			river_lvl[si] = minf(river_lvl[si], river_lvl[si - 1] - 0.02)
 	lake_level = river_lvl[river_lvl.size() - 1]
-	for i in N + 1:
-		var x := -HALF + i * CELL
-		for j in N + 1:
-			var z := -HALF + j * CELL
-			var idx := i * (N + 1) + j
+	for i in NX + 1:
+		var x := X0 + i * CELL
+		for j in NZ + 1:
+			var z := Z0 + j * CELL
+			var idx := i * (NZ + 1) + j
 			var h := heights[idx]
 			# Rivière : lit + berges.
 			var d := _rdist[idx]
@@ -193,18 +218,19 @@ func _heightfield() -> void:
 			if pd < 22.0:
 				h = lerpf(minf(h, L.CANAL_LEVEL - 2.5), h, smoothstep(12.0, 22.0, pd))
 			heights[idx] = h
+	_carve_forest_water()
 
 func height_at(x: float, z: float) -> float:
-	var fx := clampf((x + HALF) / CELL, 0.0, N - 0.001)
-	var fz := clampf((z + HALF) / CELL, 0.0, N - 0.001)
+	var fx := clampf((x - X0) / CELL, 0.0, NX - 0.001)
+	var fz := clampf((z - Z0) / CELL, 0.0, NZ - 0.001)
 	var i := int(fx)
 	var j := int(fz)
 	var tx := fx - i
 	var tz := fz - j
-	var h00 := heights[i * (N + 1) + j]
-	var h10 := heights[(i + 1) * (N + 1) + j]
-	var h01 := heights[i * (N + 1) + j + 1]
-	var h11 := heights[(i + 1) * (N + 1) + j + 1]
+	var h00 := heights[i * (NZ + 1) + j]
+	var h10 := heights[(i + 1) * (NZ + 1) + j]
+	var h01 := heights[i * (NZ + 1) + j + 1]
+	var h11 := heights[(i + 1) * (NZ + 1) + j + 1]
 	return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
 
 # --- Maillage du terrain par morceaux ---------------------------------------------
@@ -213,9 +239,8 @@ func _terrain_chunks() -> void:
 	var m := StandardMaterial3D.new()
 	m.vertex_color_use_as_albedo = true
 	m.roughness = 1.0
-	var chunks := N / CHUNK
-	for ci in chunks:
-		for cj in chunks:
+	for ci in NX / CHUNK:
+		for cj in NZ / CHUNK:
 			_chunk(ci * CHUNK, cj * CHUNK, m)
 
 func _chunk(i0: int, j0: int, mat: Material) -> void:
@@ -229,17 +254,17 @@ func _chunk(i0: int, j0: int, mat: Material) -> void:
 		var i := i0 + a
 		for b in w:
 			var j := j0 + b
-			var h := heights[i * (N + 1) + j]
-			var x := -HALF + i * CELL
-			var z := -HALF + j * CELL
+			var h := heights[i * (NZ + 1) + j]
+			var x := X0 + i * CELL
+			var z := Z0 + j * CELL
 			verts.append(Vector3(x, h, z))
-			var hl := heights[maxi(i - 1, 0) * (N + 1) + j]
-			var hr := heights[mini(i + 1, N) * (N + 1) + j]
-			var hd := heights[i * (N + 1) + maxi(j - 1, 0)]
-			var hu := heights[i * (N + 1) + mini(j + 1, N)]
+			var hl := heights[maxi(i - 1, 0) * (NZ + 1) + j]
+			var hr := heights[mini(i + 1, NX) * (NZ + 1) + j]
+			var hd := heights[i * (NZ + 1) + maxi(j - 1, 0)]
+			var hu := heights[i * (NZ + 1) + mini(j + 1, NZ)]
 			var nrm := Vector3(hl - hr, 2.0 * CELL, hd - hu).normalized()
 			norms.append(nrm)
-			cols.append(_ground_color(x, z, h, nrm.y, i * (N + 1) + j))
+			cols.append(_ground_color(x, z, h, nrm.y, i * (NZ + 1) + j))
 	for a in CHUNK:
 		for b in CHUNK:
 			var v0 := a * w + b
@@ -277,10 +302,22 @@ func _ground_color(x: float, z: float, h: float, ny: float, idx: int) -> Color:
 	if Geometry2D.is_point_in_polygon(Vector2(x, z), _wall):
 		return dirt
 	var c := grass
+	var fw := forest_weight(x, z)
+	if fw > 0.0:
+		var floor_col := Color(0.15, 0.25, 0.10).lerp(Color(0.24, 0.33, 0.13), _noise_c.get_noise_2d(x * 0.8, z * 0.8) * 0.5 + 0.5)
+		c = c.lerp(floor_col, fw)
+	if _tdist.size() > idx and _tdist[idx] < 1.5:
+		c = c.lerp(dirt, 1.0 - smoothstep(-0.5, 1.5, _tdist[idx]))
 	if (_ridx[idx] >= 0 and _rdist[idx] < RIVER_HW + 4.0) or (Vector2(x, z).distance_to(LAKE_C) < LAKE_R * 1.3 and h < lake_level + 1.2):
 		c = sand
 	if ny < 0.78:
-		c = c.lerp(rock, smoothstep(0.78, 0.55, ny))
+		# Roche : strates horizontales gris-brun, mousse sur les parties moins raides.
+		var band := sin(h * 0.9 + _noise_c.get_noise_2d(x * 2.0, z * 2.0) * 3.0) * 0.5 + 0.5
+		var stone := Color(0.44, 0.42, 0.40).lerp(Color(0.56, 0.47, 0.38), band)
+		stone = stone.lerp(Color(0.32, 0.30, 0.29), clampf(_noise_c.get_noise_2d(x * 3.0, h * 3.0), 0.0, 1.0) * 0.6)
+		var moss := Color(0.27, 0.38, 0.17)
+		var rc := stone.lerp(moss, smoothstep(0.45, 0.72, ny) * 0.55)
+		c = c.lerp(rc, smoothstep(0.78, 0.55, ny))
 	if h > 170.0:
 		c = c.lerp(snow, smoothstep(170.0, 260.0, h) * 0.85)
 	return c
@@ -483,7 +520,10 @@ func _roads_and_bridge() -> void:
 	_road(PackedVector2Array([Vector2(0, 280), Vector2(150, 262), Vector2(L.DOCKS.x - 30.0, L.DOCKS.y + 40.0), Vector2(L.DOCKS.x - 26.0, L.DOCKS.y)]), 5.0)
 	_road(PackedVector2Array([Vector2(-60, 262), Vector2(-250, 200), Vector2(-275, 60), L.POOL + Vector2(20, 26)]), 4.5)
 
+var roads: Array = []   # [PackedVector2Array, largeur] (routes hors les murs)
+
 func _road(pts: PackedVector2Array, width: float) -> void:
+	roads.append([pts, width])
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var samples := PackedVector2Array()
@@ -584,3 +624,203 @@ func _viewpoint_shrine() -> void:
 				best = Vector2(x, z)
 	k.pavilion(Vector3(best.x, height_at(best.x, best.y) - 0.2, best.y), 0.6, 5.0, 5.0, 3.4, Kit.ROOF_RED)
 	set_meta("hill_shrine", Vector3(best.x, height_at(best.x, best.y), best.y))
+
+# --- Forêt : ruisseau, cascade de la falaise, bassin, étang, sentiers ----------------
+
+var creek_pts := PackedVector2Array()     # du bassin de la cascade au lac
+var creek_lvl := PackedFloat32Array()
+var brook_pts := PackedVector2Array()     # sur le plateau, jusqu'au rebord
+var brook_lvl := PackedFloat32Array()
+var pool_level := 0.0
+var pond_level := 0.0
+var trails: Array = []                    # [PackedVector2Array, largeur]
+var _tdist := PackedFloat32Array()        # distance au sentier le plus proche (couleur du sol)
+
+## Niveaux d'un cours d'eau : sous le terrain, toujours en descente.
+func _stream_levels(pts: PackedVector2Array, drop: float, end_level := NAN) -> PackedFloat32Array:
+	var lv := PackedFloat32Array()
+	lv.resize(pts.size())
+	for i in pts.size():
+		var h := height_at(pts[i].x, pts[i].y) - drop
+		if i > 0:
+			h = minf(h, lv[i - 1] - 0.02)
+		lv[i] = h
+	if not is_nan(end_level):
+		for i in pts.size():
+			lv[i] = maxf(lv[i], end_level)
+		lv[pts.size() - 1] = end_level
+	return lv
+
+## Creuse un lit (profondeur depth, demi-largeur hw) et des berges le long de pts.
+func _carve_stream(pts: PackedVector2Array, lv: PackedFloat32Array, hw: float, depth: float, bank := 8.0) -> void:
+	var best := {}   # idx -> [distance, indice du point]
+	var rc := int((hw + bank) / CELL) + 1
+	for si in pts.size():
+		var p := pts[si]
+		var ci := int((p.x - X0) / CELL)
+		var cj := int((p.y - Z0) / CELL)
+		for i in range(maxi(ci - rc, 0), mini(ci + rc, NX) + 1):
+			for j in range(maxi(cj - rc, 0), mini(cj + rc, NZ) + 1):
+				var d := Vector2(X0 + i * CELL, Z0 + j * CELL).distance_to(p)
+				var idx := i * (NZ + 1) + j
+				if d < hw + bank and (not best.has(idx) or d < best[idx][0]):
+					best[idx] = [d, si]
+	for idx in best:
+		var d: float = best[idx][0]
+		var lvl: float = lv[best[idx][1]]
+		var h := heights[idx]
+		if d < hw:
+			h = minf(h, lvl - depth * (1.0 - pow(d / hw, 2.0)) - 0.15)
+		else:
+			h = lerpf(minf(h, lvl + 0.3), h, smoothstep(hw, hw + bank, d))
+		heights[idx] = h
+
+## Cuvette circulaire (bassin, étang).
+func _carve_basin(c: Vector2, r: float, level: float, depth: float) -> void:
+	var rc := int(r * 1.8 / CELL) + 1
+	var ci := int((c.x - X0) / CELL)
+	var cj := int((c.y - Z0) / CELL)
+	for i in range(maxi(ci - rc, 0), mini(ci + rc, NX) + 1):
+		for j in range(maxi(cj - rc, 0), mini(cj + rc, NZ) + 1):
+			var d := Vector2(X0 + i * CELL, Z0 + j * CELL).distance_to(c)
+			var idx := i * (NZ + 1) + j
+			if d < r:
+				heights[idx] = minf(heights[idx], level - 0.3 - depth * (1.0 - pow(d / r, 2.0)))
+			elif d < r * 1.8:
+				heights[idx] = lerpf(minf(heights[idx], level + 0.35), heights[idx], smoothstep(r, r * 1.8, d))
+
+func _carve_forest_water() -> void:
+	# Ruisseau du plateau (de la source au rebord de la falaise).
+	brook_pts = L.smooth(FL.brook_top(), 3.0)
+	brook_lvl = _stream_levels(brook_pts, 0.5)
+	for i in range(brook_pts.size() - 4, brook_pts.size()):
+		brook_lvl[i] = brook_lvl[brook_pts.size() - 5]   # rebord : l'eau reste à niveau jusqu'à la chute
+	_carve_stream(brook_pts, brook_lvl, FL.BROOK_HW, 0.9, 4.0)
+	# Ruisseau du bassin au lac.
+	creek_pts = L.smooth(FL.creek(), 3.0)
+	creek_lvl = _stream_levels(creek_pts, 1.2, lake_level)
+	pool_level = creek_lvl[0]
+	_carve_basin(FL.pool(), FL.POOL_R, pool_level, 2.6)
+	_carve_stream(creek_pts, creek_lvl, FL.CREEK_HW, 1.4, 8.0)
+	# Étang de la clairière.
+	var ec: Vector2 = FL.CLEARINGS[2][1]
+	pond_level = height_at(ec.x, ec.y) - 0.6
+	_carve_basin(ec, FL.ETANG_R, pond_level, 2.0)
+	# Sentiers (distance pour la couleur du sol).
+	for t in FL.trails():
+		trails.append([L.smooth(t[0], 3.0), t[1]])
+	for t in trails:
+		_grade_trail(t[0], t[1])
+	_tdist.resize((NX + 1) * (NZ + 1))
+	_tdist.fill(1e9)
+	for t in trails:
+		var w: float = t[1]
+		for p in t[0]:
+			var ci := int((p.x - X0) / CELL)
+			var cj := int((p.y - Z0) / CELL)
+			for i in range(maxi(ci - 2, 0), mini(ci + 2, NX) + 1):
+				for j in range(maxi(cj - 2, 0), mini(cj + 2, NZ) + 1):
+					var idx := i * (NZ + 1) + j
+					_tdist[idx] = minf(_tdist[idx], Vector2(X0 + i * CELL, Z0 + j * CELL).distance_to(p) - w * 0.5)
+
+## Terrassement d'un sentier : profil en long lissé, pas de dévers.
+func _grade_trail(pts: PackedVector2Array, w: float) -> void:
+	var n := pts.size()
+	var prof := PackedFloat32Array()
+	prof.resize(n)
+	for i in n:
+		prof[i] = height_at(pts[i].x, pts[i].y)
+	for _pass in 4:
+		var nxt := prof.duplicate()
+		for i in n:
+			var acc := 0.0
+			var cnt := 0
+			for o in range(-6, 7):
+				acc += prof[clampi(i + o, 0, n - 1)]
+				cnt += 1
+			nxt[i] = acc / cnt
+		prof = nxt
+	var best := {}
+	var reach := w * 0.5 + 6.0
+	var rc := int(reach / CELL) + 1
+	for si in n:
+		var p := pts[si]
+		var ci := int((p.x - X0) / CELL)
+		var cj := int((p.y - Z0) / CELL)
+		for i in range(maxi(ci - rc, 0), mini(ci + rc, NX) + 1):
+			for j in range(maxi(cj - rc, 0), mini(cj + rc, NZ) + 1):
+				var d := Vector2(X0 + i * CELL, Z0 + j * CELL).distance_to(p)
+				var idx := i * (NZ + 1) + j
+				if d < reach and (not best.has(idx) or d < best[idx][0]):
+					best[idx] = [d, si]
+	for idx in best:
+		var d: float = best[idx][0]
+		var target: float = prof[best[idx][1]]
+		heights[idx] = lerpf(target, heights[idx], smoothstep(w * 0.5 + 1.0, reach, d))
+
+## Nappe d'eau qui tombe de lip (y = top_y) jusqu'à foot (y = bottom_y).
+func _waterfall_sheet(lip: Vector2, foot: Vector2, top_y: float, bottom_y: float, half_w: float) -> void:
+	var dir := (foot - lip).normalized()
+	var side := Vector2(-dir.y, dir.x) * half_w
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var steps := 14
+	var prev_l := Vector3.ZERO
+	var prev_r := Vector3.ZERO
+	for s in steps + 1:
+		var t := float(s) / steps
+		var p := lip.lerp(foot, pow(t, 1.8))
+		var y := lerpf(top_y, bottom_y, t * t * 0.6 + t * 0.4)
+		var l3 := Vector3(p.x + side.x, y, p.y + side.y)
+		var r3 := Vector3(p.x - side.x, y, p.y - side.y)
+		if s > 0:
+			var out := Vector3(dir.x, 0.4, dir.y).normalized()
+			Kit._tri(st, prev_l, l3, r3, out, Color.WHITE)
+			Kit._tri(st, prev_l, r3, prev_r, out, Color.WHITE)
+		prev_l = l3
+		prev_r = r3
+	var fall := MeshInstance3D.new()
+	fall.mesh = st.commit()
+	var fm := StandardMaterial3D.new()
+	fm.albedo_color = Color(0.82, 0.93, 0.98, 0.78)
+	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	fall.material_override = fm
+	add_child(fall)
+	k.cylinder(null, Vector3(foot.x, bottom_y + 0.5, foot.y), half_w + 1.0, half_w + 3.0, 1.2, Color(0.92, 0.96, 1.0, 0.55), 12)
+
+func _water_disk(c: Vector2, r: float, level: float, id: String) -> void:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = r
+	cm.bottom_radius = r
+	cm.height = 0.02
+	cm.radial_segments = 32
+	mi.mesh = cm
+	mi.material_override = k.mat(Kit.WATER)
+	mi.position = Vector3(c.x, level, c.y)
+	add_child(mi)
+	_water_area(id, Vector3(c.x, level, c.y), Vector3(r * 2.0, 8.0, r * 2.0), 0.0, level, true)
+
+func _forest() -> void:
+	# Eau.
+	_water_ribbon(brook_pts, brook_lvl, FL.BROOK_HW + 0.8)
+	_water_strip_areas("ruisseau", brook_pts, brook_lvl, FL.BROOK_HW, 4)
+	_water_ribbon(creek_pts, creek_lvl, FL.CREEK_HW + 1.2)
+	_water_strip_areas("ruisseau", creek_pts, creek_lvl, FL.CREEK_HW, 4)
+	_water_disk(FL.pool(), FL.POOL_R * 1.05, pool_level, "bassin_falaise")
+	var ec: Vector2 = FL.CLEARINGS[2][1]
+	_water_disk(ec, FL.ETANG_R * 1.1, pond_level, "etang")
+	var lip: Vector2 = brook_pts[brook_pts.size() - 1]
+	var foot := FL.cliff_point(FL.edge_u(60.0) + FL.POOL_U - 6.0, 60.0)
+	_waterfall_sheet(lip, foot, brook_lvl[brook_lvl.size() - 1] + 0.05, pool_level, FL.BROOK_HW + 1.6)
+	set_meta("cliff_waterfall_foot", Vector3(foot.x, pool_level, foot.y))
+	# Sentiers.
+	for t in trails:
+		_road(t[0], t[1])
+	# Végétation, clairières, belvédère.
+	var forest := Forest.new()
+	forest.name = "Forest"
+	add_child(forest)
+	forest.build(self)

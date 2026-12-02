@@ -42,3 +42,11 @@ Area3D invisibles (groupe `zones`), elles peuvent se chevaucher : la plus petite
 - Actions : `character.play_action("light_1")`, `play_action("meditate")` (posture tenue jusqu'à `stop_action()` ou un déplacement), signal `action_finished`. `set_locomotion` choisit marche / course / sprint, pas chassés, recul, saut / phase aérienne / chute / atterrissage, nage / surplace, escalade / suspension, accroupi (`crouching`), avec `run_start` / `run_stop` quand ils existent.
 
 Tests : `skeleton_check` (structure, animations, ressorts, démembrement), `locomotion_check` (allures et actions, sans rendu), `character_tour` et `anim_tour` (captures ; `ANIMS=meditate,fly FRACS=0.3,0.6`), `pose_diag` (positions des mains/pieds, `ANIMS=… FRAC=0.3`).
+
+## Forêt du sud-ouest (prototype)
+- `scripts/world/forest_layout.gd` : plan partagé (lisière à ~200 m de la porte sud, ~2 km de large ; Falaise du Panorama, pitons, ruisseau, clairières, sentiers).
+- `scripts/world/world.gd` : monde agrandi à 3,4 x 3,6 km (x de -2200 à 1200, z de -1200 à 2400) ; relief de la forêt, ruisseau et cascade de la falaise, bassin, étang, sentiers terrassés.
+- `scripts/world/forest.gd` : arbres voxel (chênes, pins, érables rouges, bouleaux, vieux arbres) en MultiMesh par morceaux de 160 m, 3 niveaux de détail (proche < 130 m, voxels doubles < 420 m, silhouettes au-delà) ; troncs solides et escaladables ; sous-bois ; tapis de sol autour de la caméra ; clairières du bûcheron, de l'autel et de l'étang ; ponton du lac ; belvédère.
+- Escalade (`player.gd`) : toute pente trop raide pour marcher (> 45°) s'escalade ; si la montée bloque sur un rebord arrondi, le personnage tente de se hisser plus loin.
+- Tests : `forest_check` (sentiers dégagés et praticables, vue sur la ville, eau, escalade de la falaise, plan `tests/output/forest_check/plan.png`), `forest_tour` (captures, `ONLY=08` pour une seule vue), `forest_models` (triangles par modèle).
+

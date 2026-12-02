@@ -4,7 +4,7 @@ extends RefCounted
 const Retarget := preload("res://scripts/characters/retarget.gd")
 const Rig := preload("res://scripts/characters/rig.gd")
 const SEGS := [["Hips", "Spine"], ["Spine", "Chest"], ["Chest", "UpperChest"], ["UpperChest", "Neck"], ["Hips", "Neck"], ["Neck", "Head"], ["LeftUpperArm", "LeftLowerArm"], ["LeftLowerArm", "LeftHand"],
-	["RightUpperArm", "RightLowerArm"], ["LeftUpperLeg", "LeftLowerLeg"], ["LeftLowerLeg", "LeftFoot"], ["LeftShoulder", "LeftUpperArm"]]
+	["RightUpperArm", "RightLowerArm"], ["LeftUpperLeg", "LeftLowerLeg"], ["LeftLowerLeg", "LeftFoot"], ["LeftShoulder", "LeftUpperArm"], ["LeftFoot", "LeftToes"], ["RightFoot", "RightToes"]]
 
 func run(t) -> void:
 	var clips := Array(OS.get_environment("CLIPS").split(",")) if OS.get_environment("CLIPS") != "" else ["idle", "walk", "sword_idle", "talk_idle"]
@@ -35,7 +35,7 @@ func run(t) -> void:
 			var td: Vector3 = trest[target.find_bone(s[1])].origin - trest[target.find_bone(s[0])].origin
 			line += " %s>%s src(%s) cib(%s)" % [s[0].substr(0,6), s[1].substr(0,6), _d(sd), _d(td)]
 		t.log_line(line)
-		for f in [0.3]:
+		for f in [0.0, 0.3, 0.6]:
 			var time: float = a.length * f
 			pl.play(clip); pl.seek(time, true)
 			for tr in a.get_track_count():

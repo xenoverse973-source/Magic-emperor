@@ -172,11 +172,14 @@ static func map_bones(src: Skeleton3D) -> Dictionary:
 	return out
 
 ## Os suivant dans la chaîne : sert à mesurer la direction de repos d'un os.
+## Bras seulement : les poses de repos diffèrent vraiment (source en A, cible en T).
+## Jambes et pieds : les deux repos sont « debout, jambe droite, pied à plat », mais
+## les outils placent le genou devant la jambe et la cheville en hauteur ; aligner
+## ces directions pliait nos genoux (~30°) et pointait nos pieds vers le bas (~56°).
+## On ne transfère donc que le mouvement des jambes.
 const CHILD := {
 	"LeftShoulder": "LeftUpperArm", "LeftUpperArm": "LeftLowerArm", "LeftLowerArm": "LeftHand",
 	"RightShoulder": "RightUpperArm", "RightUpperArm": "RightLowerArm", "RightLowerArm": "RightHand",
-	"LeftUpperLeg": "LeftLowerLeg", "LeftLowerLeg": "LeftFoot", "LeftFoot": "LeftToes",
-	"RightUpperLeg": "RightLowerLeg", "RightLowerLeg": "RightFoot", "RightFoot": "RightToes",
 }
 
 ## Rotation (repère personnage) qui amène la direction de repos de l'os cible sur

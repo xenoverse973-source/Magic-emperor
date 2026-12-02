@@ -231,6 +231,53 @@ func _heightfield() -> void:
 				h = lerpf(minf(h, L.CANAL_LEVEL - 2.5), h, smoothstep(12.0, 22.0, pd))
 			heights[idx] = h
 	_carve_forest_water()
+	_flatten_plots()
+
+## Parcelles cultivées et fermes hors les murs : [centre, rotation, demi-taille, couleur].
+## Calculées une fois (même tirage que l'ancien placement) : le terrain est aplani
+## dessous en terrasses, puis _fields() y pose les cultures.
+var plots: Array = []
+
+func _plan_plots() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 99
+	var crops := [Color(0.45, 0.62, 0.22), Color(0.86, 0.72, 0.30), Color(0.55, 0.66, 0.28), Color(0.78, 0.62, 0.26)]
+	for origin in [Vector2(-210, 262), Vector2(-130, 268), Vector2(60, 262), Vector2(140, 258), Vector2(-280, 130)]:
+		for px in 2:
+			for pz in 2:
+				var c: Vector2 = origin + Vector2(px * 34.0, pz * 26.0)
+				var col: Color = crops[rng.randi() % crops.size()]
+				var rot := rng.randf_range(-0.08, 0.08)
+				plots.append([c, rot, Vector2(15.5, 12.0), col])
+		plots.append([origin + Vector2(-26, -16), 0.3, Vector2(5.5, 4.0), null])   # ferme
+
+## Aplanit le terrain sous chaque parcelle (niveau = hauteur moyenne), raccord sur 6 m.
+func _flatten_plots() -> void:
+	_plan_plots()
+	for pl in plots:
+		var c: Vector2 = pl[0]
+		var rot: float = pl[1]
+		var half: Vector2 = pl[2]
+		var level := 0.0
+		var n := 0
+		for sx in [-1.0, 0.0, 1.0]:
+			for sz in [-1.0, 0.0, 1.0]:
+				var q := c + Vector2(sx * half.x, sz * half.y).rotated(-rot)
+				level += height_at(q.x, q.y)
+				n += 1
+		level /= n
+		pl.append(level)
+		var reach := half.length() + 8.0
+		var ci := int((c.x - X0) / CELL)
+		var cj := int((c.y - Z0) / CELL)
+		var rc := int(reach / CELL) + 1
+		for i in range(maxi(ci - rc, 0), mini(ci + rc, NX) + 1):
+			for j in range(maxi(cj - rc, 0), mini(cj + rc, NZ) + 1):
+				var local := (Vector2(X0 + i * CELL, Z0 + j * CELL) - c).rotated(rot)
+				var out := Vector2(maxf(absf(local.x) - half.x, 0.0), maxf(absf(local.y) - half.y, 0.0)).length()
+				if out < 6.0:
+					var idx := i * (NZ + 1) + j
+					heights[idx] = lerpf(level, heights[idx], smoothstep(0.0, 6.0, out))
 
 func height_at(x: float, z: float) -> float:
 	var fx := clampf((x - X0) / CELL, 0.0, NX - 0.001)
@@ -604,22 +651,18 @@ func _docks() -> void:
 
 ## Champs cultivés hors les murs (sud-ouest et sud-est) avec fermes.
 func _fields() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 99
-	var crops := [Color(0.45, 0.62, 0.22), Color(0.86, 0.72, 0.30), Color(0.55, 0.66, 0.28), Color(0.78, 0.62, 0.26)]
-	for origin in [Vector2(-210, 262), Vector2(-130, 268), Vector2(60, 262), Vector2(140, 258), Vector2(-280, 130)]:
-		for px in 2:
-			for pz in 2:
-				var c: Vector2 = origin + Vector2(px * 34.0, pz * 26.0)
-				var col: Color = crops[rng.randi() % crops.size()]
-				var rot := rng.randf_range(-0.08, 0.08)
-				var n: Node3D = k.node(null, Vector3(c.x, height_at(c.x, c.y), c.y), rot)
-				for row in range(-10, 11, 2):
-					k.box(n, Vector3(0, 0.25, row), Vector3(28, 0.5, 0.9), col, false)
-				for zs in [-1, 1]:
-					k.box(n, Vector3(0, 0.5, zs * 11.5), Vector3(30, 0.12, 0.12), Kit.WOOD, false)
-		var farm: Vector2 = origin + Vector2(-26, -16)   # hors des routes
-		k.hall(Vector3(farm.x, height_at(farm.x, farm.y), farm.y), 0.3, 9, 6, 3.6, Color(0.35, 0.33, 0.33))
+	# Parcelles et fermes posées sur les terrasses aplanies par _flatten_plots().
+	for pl in plots:
+		var c: Vector2 = pl[0]
+		var level: float = pl[4]
+		if pl[3] == null:
+			k.hall(Vector3(c.x, level, c.y), pl[1], 9, 6, 3.6, Color(0.35, 0.33, 0.33))
+			continue
+		var n: Node3D = k.node(null, Vector3(c.x, level, c.y), pl[1])
+		for row in range(-10, 11, 2):
+			k.box(n, Vector3(0, 0.25, row), Vector3(28, 0.5, 0.9), pl[3], false)
+		for zs in [-1, 1]:
+			k.box(n, Vector3(0, 0.5, zs * 11.5), Vector3(30, 0.12, 0.12), Kit.WOOD, false)
 	set_meta("fields", Vector3(-193, height_at(-193, 275), 275))
 
 ## Belvédère sur une colline à l'est : un but visible et atteignable.

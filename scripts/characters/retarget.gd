@@ -31,6 +31,11 @@ const HANDS := {
 ## sauf là où le regard vers le bas fait partie du geste.
 const HEAD_KEEP := ["pick_up", "campfire", "open_chest", "sleep", "wake_up", "death", "knock_down", "roll", "salute",
 	"injured_idle", "sit_down", "sit_stand", "sit_idle", "forge", "charge_start", "charge_hold", "charge_release", "nod"]
+## Clavicules : les clips Meshy les font pivoter jusqu'à ±80° (l'humain : ~15-20°),
+## ce qui écrase ou tord l'épaule. On garde une fraction du mouvement, plafonnée ;
+## la direction du bras (rotation absolue de l'humérus) reste exacte.
+const CLAVICLE_GAIN := 0.35
+const CLAVICLE_MAX := 0.30      # rad (~17°)
 const HEAD_RESIDUAL := 0.09     # rad (~5°) : légère inclinaison naturelle conservée
 const HEAD_MAX_FIX := 0.35      # rad (~20°)
 
@@ -77,6 +82,13 @@ static func finish(poses: Array, clip_name: String, target: Skeleton3D, trest: A
 					pose[pair[0]] = Basis(Vector3.RIGHT, -fix * pair[1]) * pose[pair[0]]
 		for i in 2:
 			var side: String = ["Left", "Right"][i]
+			if pose.has(side + "Shoulder"):
+				var qc := (pose[side + "Shoulder"] as Basis).get_rotation_quaternion()
+				qc = Quaternion.IDENTITY.slerp(qc, CLAVICLE_GAIN)
+				var ang := qc.get_angle()
+				if ang > CLAVICLE_MAX:
+					qc = Quaternion.IDENTITY.slerp(qc, CLAVICLE_MAX / ang)
+				pose[side + "Shoulder"] = Basis(qc)
 			if not (pose.has(side + "Hand") and pose.has(side + "LowerArm")):
 				continue
 			# 2. Torsion du poignet répartie sur l'avant-bras (plus de poignet « vrillé »).

@@ -53,7 +53,10 @@ for b in bones:
     for k in kids:
         d = fit(by[k]["head"], k) - h
         if d.length > 0.02 and d.normalized().dot(yax) > 0.7:
-            tail = fit(by[k]["head"], k); break
+            # Longueur jusqu'à l'enfant, mais TOUJOURS dans l'axe du squelette commun :
+            # l'orientation de repos doit être identique (sinon les animations, calculées
+            # pour le squelette commun, tordent la tête, les poignets, les pieds).
+            tail = h + yax * d.dot(yax); break
     if tail is None:
         L = 0.06 if any(f in b["name"] for f in FACE) or "Socket" in b["name"] else 0.1
         tail = h + yax * L

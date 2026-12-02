@@ -41,7 +41,7 @@ func run(t) -> void:
 				clip = c
 				break
 		var loop := AnimNames.loops(name)   # liste partagée avec character.gd
-		var a := Retarget.convert(root, clip, target, "Skeleton3D", 30.0, true, loop)
+		var a := Retarget.convert(root, clip, target, "Skeleton3D", 30.0, true, loop, name)
 		var err := ResourceSaver.save(a, "res://assets/animations/%s.res" % name)
 		t.check(err == OK, "  -> assets/animations/%s.res (%.2f s, %d pistes)" % [name, a.length, a.get_track_count()])
 		root.queue_free()

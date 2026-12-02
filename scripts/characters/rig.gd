@@ -18,6 +18,13 @@ extends RefCounted
 
 const SCALE := 1.25
 
+## Hauteur des vertèbres (m, repère personnage). Le profil Godot les place trop
+## bas (haut du buste à 1,31 m, base du cou à 1,44 m) : une flexion du haut du dos
+## pliait alors tout le buste au milieu de la poitrine (dos voûté, épaules en
+## avant). On les cale sur les proportions des squelettes de capture
+## (Meshy / Mixamo) : la flexion se fait à la base du cou, comme chez l'humain.
+const SPINE_Y := {"Spine": 1.12, "Chest": 1.26, "UpperChest": 1.39, "Neck": 1.47}
+
 ## [nom, parent, position globale (avant échelle), direction de l'os (Y local)]
 ## Les positions sont exprimées dans le repère « profil » (y = 0 aux pieds, face +Z).
 static func extensions(g: Dictionary) -> Array:
@@ -119,8 +126,15 @@ static func build() -> Skeleton3D:
 		if parent != &"":
 			sk.set_bone_parent(i, sk.find_bone(parent))
 			gt = global[String(parent)] * local
-		sk.set_bone_rest(i, local)
 		global[nm] = gt
+	# Vertèbres replacées ; les autres os gardent leur position (repos recalculés).
+	for nm in SPINE_Y:
+		global[nm].origin.y = SPINE_Y[nm]
+	for i in prof.bone_size:
+		var nm := prof.get_bone_name(i)
+		var parent := prof.get_bone_parent(i)
+		var gt: Transform3D = global[nm]
+		sk.set_bone_rest(i, gt if parent == &"" else global[String(parent)].affine_inverse() * gt)
 	var gpos := {}
 	for nm in global:
 		gpos[nm] = global[nm].origin

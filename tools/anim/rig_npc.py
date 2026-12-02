@@ -116,7 +116,8 @@ for b in bones:
     for k in kids:
         d = fit(by[k]["head"], k) - h
         if d.length > 0.02 and d.normalized().dot(yax) > 0.7:
-            tail = fit(by[k]["head"], k)
+            # Toujours dans l'axe du squelette commun (orientation de repos identique).
+            tail = h + yax * d.dot(yax)
             break
     if tail is None:
         L = 0.06 if any(f in b["name"] for f in FACE) or "Socket" in b["name"] else 0.1

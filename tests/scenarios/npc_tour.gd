@@ -62,6 +62,9 @@ func run(t) -> void:
 		["05_dos", "idle", 0.6, mid + Vector3(0.0, 1.5, 5.0), mid + Vector3(0, 1.0, 0)],
 		["06_garde_proche", "idle", 0.3, c + Vector3(-1.0, 1.65, -1.5), c + Vector3(-1.0, 1.35, 0)],
 		["07_salut", "salute", 0.4, mid + Vector3(1.5, 1.5, -4.5), mid + Vector3(0, 1.0, 0)],
+		["09_mains", "idle", 0.3, c + Vector3(0.2, 1.1, -1.3), c + Vector3(0.0, 0.95, 0)],
+		["10_poings", "light_1", 0.3, mid + Vector3(1.0, 1.4, -3.2), mid + Vector3(0, 1.1, 0)],
+		["11_profil_marche", "walk", 0.3, mid + Vector3(5.0, 1.3, 0.0), mid + Vector3(0, 1.0, 0)],
 	]
 	for s in shots:
 		for a in all:

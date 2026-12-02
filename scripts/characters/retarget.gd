@@ -12,6 +12,82 @@ extends RefCounted
 ## remis à l'échelle de la taille de notre personnage.
 
 const Rig := preload("res://scripts/characters/rig.gd")
+const Poses := preload("res://scripts/characters/poses.gd")
+
+## --- Finitions (les clips Meshy n'animent que 24 os) ------------------------------
+## Doigts : repli par clip [main gauche, main droite] (0 = ouverte, 1 = poing).
+const HAND_DEFAULT := [0.35, 0.35]
+const HANDS := {
+	"fist": [["light_1", "light_2", "light_3", "heavy_1", "heavy_2", "taunt", "run_attack", "kick_front",
+		"combat_stance", "block_hit", "guard", "counter"], [0.95, 0.95]],
+	"epee": [["sword_air", "sword_combo", "sword_counter", "sword_horizontal", "sword_idle", "sword_parry",
+		"sword_thrust", "sword_vertical", "dagger"], [0.35, 0.85]],
+	"deux_mains": [["forge", "perfect_parry", "sword_charged"], [0.85, 0.85]],
+	"paumes": [["absorb_qi", "artifact", "blood_worm", "breakthrough", "charge_start", "charge_hold", "charge_release",
+		"defense_technique", "demon_aura", "demon_technique", "heal", "palm_charge", "pressure_release", "puppet",
+		"qi_blast", "remote_control", "soul_absorb", "spirit_flame", "push", "give", "receive", "follow_me"], [0.12, 0.12]],
+}
+## Tête : la bibliothèque Meshy garde la tête penchée (~20°) ; on retire ce biais,
+## sauf là où le regard vers le bas fait partie du geste.
+const HEAD_KEEP := ["pick_up", "campfire", "open_chest", "sleep", "wake_up", "death", "knock_down", "roll", "salute",
+	"injured_idle", "sit_down", "sit_stand", "sit_idle", "forge", "charge_start", "charge_hold", "charge_release", "nod"]
+const HEAD_RESIDUAL := 0.09     # rad (~5°) : légère inclinaison naturelle conservée
+const HEAD_MAX_FIX := 0.35      # rad (~20°)
+
+static func hand_curl(clip_name: String) -> Array:
+	for k in HANDS:
+		if clip_name in HANDS[k][0]:
+			return HANDS[k][1]
+	return HAND_DEFAULT
+
+static func _twist(q: Quaternion, axis: Vector3) -> Quaternion:
+	var v := Vector3(q.x, q.y, q.z).project(axis)
+	var t := Quaternion(v.x, v.y, v.z, q.w)
+	return t.normalized() if t.length() > 0.000001 else Quaternion.IDENTITY
+
+## Pente de la tête vers l'avant (rad) par rapport à la verticale (regard baissé > 0).
+static func head_pitch(pose: Dictionary) -> float:
+	if not pose.has("Head"):
+		return 0.0
+	var up: Vector3 = (pose["Head"] as Basis) * Vector3.UP
+	return atan2(up.z, up.y)
+
+## Applique les finitions à toutes les images d'un clip (poses absolues, repère personnage).
+static func finish(poses: Array, clip_name: String, target: Skeleton3D, trest: Array) -> void:
+	# 1. Tête redressée (biais moyen retiré, mouvement conservé).
+	var fix := 0.0
+	if clip_name != "" and not clip_name in HEAD_KEEP:
+		var pitches := []
+		for e in poses:
+			pitches.append(head_pitch(e[1]))
+		pitches.sort()
+		var med: float = pitches[pitches.size() / 2] if pitches.size() > 0 else 0.0
+		fix = clampf(med - HEAD_RESIDUAL, 0.0, HEAD_MAX_FIX)
+	var curl := hand_curl(clip_name)
+	var axis := {}
+	for side in ["Left", "Right"]:
+		var lo := target.find_bone(side + "LowerArm")
+		var ha := target.find_bone(side + "Hand")
+		axis[side] = (trest[ha].origin - trest[lo].origin).normalized() if lo >= 0 and ha >= 0 else Vector3.RIGHT
+	for e in poses:
+		var pose: Dictionary = e[1]
+		if fix > 0.0:
+			for pair in [["Neck", 0.4], ["Head", 1.0]]:
+				if pose.has(pair[0]):
+					pose[pair[0]] = Basis(Vector3.RIGHT, -fix * pair[1]) * pose[pair[0]]
+		for i in 2:
+			var side: String = ["Left", "Right"][i]
+			if not (pose.has(side + "Hand") and pose.has(side + "LowerArm")):
+				continue
+			# 2. Torsion du poignet répartie sur l'avant-bras (plus de poignet « vrillé »).
+			var lower: Basis = pose[side + "LowerArm"]
+			var rel := (lower.inverse() * (pose[side + "Hand"] as Basis)).get_rotation_quaternion()
+			var tw := _twist(rel, axis[side])
+			if target.find_bone(side + "LowerArmTwist") >= 0:
+				pose[side + "LowerArmTwist"] = lower * Basis(Quaternion.IDENTITY.slerp(tw, 0.5))
+			# 3. Doigts (absents des clips) : main naturelle, poing ou prise d'arme.
+			if not pose.has(side + "IndexProximal"):
+				Poses.fingers(pose, side, curl[i])
 
 ## Noms d'os courants (Meshy, Mixamo, Unreal, Blender…) -> profil humanoïde Godot.
 const ALIASES := {
@@ -146,7 +222,7 @@ static func _facing_fix(src: Skeleton3D, map: Dictionary, rest: Array) -> Basis:
 
 ## Échantillonne un clip et renvoie une Animation pour NOTRE squelette.
 ## `skel_path` : chemin de piste vers le Skeleton3D, relatif au nœud racine de l'AnimationPlayer.
-static func convert(src_root: Node, clip: String, target: Skeleton3D, skel_path: String, fps := 30.0, in_place := true, loop := true) -> Animation:
+static func convert(src_root: Node, clip: String, target: Skeleton3D, skel_path: String, fps := 30.0, in_place := true, loop := true, clip_name := "") -> Animation:
 	var src: Skeleton3D = src_root.find_children("*", "Skeleton3D", true, false)[0]
 	var player: AnimationPlayer = src_root.find_children("*", "AnimationPlayer", true, false)[0]
 	var map := map_bones(src)
@@ -206,9 +282,15 @@ static func convert(src_root: Node, clip: String, target: Skeleton3D, skel_path:
 			var u := float(k) / (hips_offsets.size() - 1)
 			var drift := first.lerp(last, u)
 			hips_offsets[k] = Vector3(hips_offsets[k].x - drift.x, hips_offsets[k].y, hips_offsets[k].z - drift.z)
+	if clip_name != "":
+		finish(poses, clip_name, target, trest)
 	for k in poses.size():
 		var local := to_local(target, trest, poses[k][1])
 		for nm in local:
+			if not tracks.has(nm):
+				var tr := anim.add_track(Animation.TYPE_ROTATION_3D)
+				anim.track_set_path(tr, "%s:%s" % [skel_path, nm])
+				tracks[nm] = tr
 			anim.rotation_track_insert_key(tracks[nm], poses[k][0], local[nm])
 		anim.position_track_insert_key(hips_tr, poses[k][0], t_hips_rest + hips_offsets[k])
 	return anim

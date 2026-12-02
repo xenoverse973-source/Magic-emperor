@@ -15,11 +15,14 @@ extends Node3D
 
 const Rig := preload("res://scripts/characters/rig.gd")
 const Registry := preload("res://scripts/characters/registry.gd")
+const NpcLook := preload("res://scripts/characters/npc_look.gd")
 const Poses := preload("res://scripts/characters/poses.gd")
 const AnimNames := preload("res://scripts/characters/anim_names.gd")
 const Weather := preload("res://scripts/world/weather.gd")
 
 @export var character_id := "heros_provisoire"
+## Variante de couleurs (PNJ : index dans "variantes" du registre ; -1 = aucune).
+@export var variant := -1
 
 var skeleton: Skeleton3D
 var anim: AnimationPlayer
@@ -46,6 +49,9 @@ func _ready() -> void:
 	var model_path: String = def.get("modele", "")
 	if model_path != "" and ResourceLoader.exists(model_path):
 		_use_imported_model(model_path)
+		var vs: Array = def.get("variantes", [])
+		if variant >= 0 and vs.size() > 0:
+			NpcLook.apply(self, vs[variant % vs.size()])
 	else:
 		skeleton = Rig.build()
 		add_child(skeleton)
@@ -492,6 +498,11 @@ func _apply_wetness() -> void:
 						mi.set_surface_override_material(si, d)
 					_wet_mats.append(d)
 	_wet_applied = wetness
+	for mi in meshes:
+		for si in (mi.mesh.get_surface_count() if mi.mesh else 0):
+			var sm = mi.get_surface_override_material(si)
+			if sm is ShaderMaterial and sm.has_meta("npc_look"):
+				sm.set_shader_parameter("wetness", wetness)
 	for d in _wet_mats:
 		var base: Array = d.get_meta("wet_base")
 		d.albedo_color = (base[0] as Color) * lerpf(1.0, 0.7, wetness)

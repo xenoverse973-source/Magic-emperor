@@ -24,6 +24,18 @@ const CHARACTERS := {
 		"taille": 1.78,
 		"note": "Modèle à fournir. En attendant : corps provisoire générique.",
 	},
+	# PNJ pilote (Higgsfield : image 1,75 cr. + modèle 3D 38 cr.), squelette commun
+	# posé par tools/anim/rig_npc.py. Variantes : voir npc_look.gd.
+	"garde": {
+		"nom": "Garde de la ville",
+		"modele": "res://assets/characters/garde/garde.glb",
+		"taille": 1.90,
+		"variantes": [
+			{},                                                          # garde impérial (rouge et bleu nuit)
+			{"accent": [0.36, 0.75, 0.85], "tenue": [0.08, 1.3, 1.1]},   # garde du clan : vert, tenue brun sombre
+			{"accent": [0.11, 1.05, 1.35], "tenue": [-1.0, 0.15, 0.85]}, # garde du palais : ocre doré, tenue anthracite
+		],
+	},
 }
 
 static func get_def(id: String) -> Dictionary:

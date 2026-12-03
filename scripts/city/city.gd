@@ -14,6 +14,7 @@ extends Node3D
 
 const Kit := preload("res://scripts/city/kit.gd")
 const L := preload("res://scripts/world/layout.gd")
+const World := preload("res://scripts/world/world.gd")
 
 const ZONES := {
 	"ville_basse": "Ville basse",
@@ -67,8 +68,14 @@ const ZONES := {
 
 var k
 var rng := RandomNumberGenerator.new()
-var _occ: Array = []        # emprises : [centre, axe x, axe z, demi-x, demi-z]
+## Emprises : [centre, axe x, axe z, demi-x, demi-z, rayon]. C'est la liste PARTAGÉE du
+## monde (world.gd : footprints) : ville, abords et forêt y inscrivent toutes leurs
+## constructions, et chaque pose la vérifie.
+var _occ: Array = []
+var _grid := {}             # index spatial de _occ (cases de GRID m) : Vector2i -> [emprises]
+const GRID := 32.0
 var _streets: Array = []    # [PackedVector2Array, largeur]
+var _street_boxes: Array = []   # boîte englobante de chaque rue (Rect2)
 var _canal := PackedVector2Array()
 var _wall := PackedVector2Array(L.WALL)
 var _upper := PackedVector2Array(L.UPPER)
@@ -100,22 +107,46 @@ func _ready() -> void:
 	seed(7)
 	rng.seed = 2024
 	k = Kit.new(self)
+	var w = get_parent().get_node_or_null("World")
+	if w and "footprints" in w:
+		_occ = w.footprints     # une seule liste d'emprises pour tout le monde
+	for r in _occ:
+		_grid_add(r)
 	for s in L.STREETS:
 		_streets.append([L.smooth(s[0]), s[1]])
+		var box := Rect2(_streets[-1][0][0], Vector2.ZERO)
+		for p in _streets[-1][0]:
+			box = box.expand(p)
+		_street_boxes.append(box)
 	_canal = L.smooth(L.CANAL, 3.0)
+	# Après chaque étape, l'emprise RÉELLE (maillages) de tout ce qui vient d'être posé
+	# rejoint la liste : les étapes suivantes ne peuvent plus empiéter dessus.
 	_ramparts()
+	_reserve_all_built()
 	_terraces()
+	_reserve_all_built()
 	_streets_and_canal()
+	_reserve_all_built()
 	_plaza_and_shops()
+	_reserve_all_built()
 	_market()
+	_reserve_all_built()
 	_artisans_and_fields()
+	_reserve_all_built()
 	_barracks_and_inns()
+	_reserve_all_built()
 	_district_shops()
+	_reserve_all_built()
 	_organic_houses()
+	_reserve_all_built()
 	_street_life()
+	_reserve_all_built()
 	_noble_quarter()
+	_reserve_all_built()
 	_dragon_pavilion()
+	_reserve_all_built()
 	_cai_domain()
+	_reserve_all_built()
 	_zones()
 	var crowd := Node3D.new()
 	crowd.name = "Crowd"
@@ -172,45 +203,125 @@ func _face_point(c: Vector2, target: Vector2) -> float:
 	return atan2(f.x, f.y)
 
 func _reserve(c: Vector2, r: float) -> void:
-	_occ.append([c, Vector2(1, 0), Vector2(0, 1), r * 0.9, r * 0.9])
+	_occ_add(World.rect(c, 0.0, r * 0.9, r * 0.9))
 
 func _reserve_rect(c: Vector2, rot: float, sx: float, sz: float) -> void:
-	_occ.append([c, Vector2(cos(rot), -sin(rot)), Vector2(sin(rot), cos(rot)), sx * 0.5, sz * 0.5])
+	_occ_add(World.rect(c, rot, sx * 0.5, sz * 0.5))
 
 func _overlaps(a: Array, b: Array, margin: float) -> bool:
-	var d: Vector2 = b[0] - a[0]
-	for axis in [a[1], a[2], b[1], b[2]]:
-		var ra: float = a[3] * absf(a[1].dot(axis)) + a[4] * absf(a[2].dot(axis))
-		var rb: float = b[3] * absf(b[1].dot(axis)) + b[4] * absf(b[2].dot(axis))
-		if absf(d.dot(axis)) > ra + rb + margin:
-			return false
+	return World.overlaps(a, b, margin)
+
+## Ajoute une emprise à la liste partagée (et à son index spatial).
+func _occ_add(r: Array) -> void:
+	_occ.append(r)
+	_grid_add(r)
+
+func _grid_add(r: Array) -> void:
+	for key in _grid_keys(r, 0.0):
+		if not _grid.has(key):
+			_grid[key] = []
+		_grid[key].append(r)
+
+func _grid_keys(r: Array, margin: float) -> Array:
+	var c: Vector2 = r[0]
+	var e: float = r[5] + margin
+	var out := []
+	for i in range(floori((c.x - e) / GRID), floori((c.x + e) / GRID) + 1):
+		for j in range(floori((c.y - e) / GRID), floori((c.y + e) / GRID) + 1):
+			out.append(Vector2i(i, j))
+	return out
+
+## La liste contient-elle une emprise qui touche r (à la marge près) ?
+func _occ_hit(r: Array, margin: float) -> bool:
+	for key in _grid_keys(r, margin):
+		for o in _grid.get(key, []):
+			if World.overlaps(r, o, margin):
+				return true
+	return false
+
+## Ajoute à la liste l'emprise RÉELLE (maillages, avant-toits compris) d'une construction.
+func _reserve_built(n: Node3D) -> Node3D:
+	var r: Array = Kit.footprint(n)
+	if not r.is_empty():
+		_occ_add(r)
+	n.set_meta("emprise", true)
+	return n
+
+## Inscrit toutes les constructions de la ville qui ne sont pas encore dans la liste.
+func _reserve_all_built() -> void:
+	for c in get_children():
+		if c.has_meta("bati") and not c.has_meta("emprise"):
+			_reserve_built(c)
+
+## Pose vérifiée sur MESURE : l'emprise réelle de la construction qu'on vient de bâtir
+## (toit, marches, auvents compris) ne doit toucher aucune emprise de la liste, et son
+## emprise au sol aucune rue. Sinon elle est retirée (renvoie false).
+func _commit(n: Node3D, margin := 0.0, street_gap := 0.0) -> bool:
+	var full: Array = Kit.footprint(n)
+	var ground: Array = Kit.footprint(n, n.global_position.y + 2.2)
+	var ok := not full.is_empty() and not _occ_hit(full, margin)
+	if ok and not ground.is_empty() and _street_gap(ground, street_gap) < street_gap:
+		ok = false
+	if not ok:
+		_rej["mesure"] = _rej.get("mesure", 0) + 1
+		n.get_parent().remove_child(n)
+		n.free()
+		return false
+	_occ_add(full)
+	n.set_meta("emprise", true)
 	return true
+
+## Plus petit écart entre un rectangle orienté et les rues (négatif : il empiète).
+## Les rues dont la boîte est à plus de `limit` du rectangle sont ignorées (seul compte
+## de savoir si l'écart est inférieur à limit).
+func _street_gap(r: Array, limit := 50.0) -> float:
+	var best := INF
+	for si in _streets.size():
+		var box: Rect2 = _street_boxes[si]
+		var c: Vector2 = r[0]
+		var d := Vector2(maxf(maxf(box.position.x - c.x, c.x - box.end.x), 0.0), maxf(maxf(box.position.y - c.y, c.y - box.end.y), 0.0)).length()
+		if d - r[5] - _streets[si][1] * 0.5 > limit:
+			continue
+		best = minf(best, World.polyline_gap(r, _streets[si][0], _streets[si][1]))
+	return best
 
 ## Bâtiment rectangulaire posable dans la ville basse ?
 func _free_rect(c: Vector2, rot: float, sx: float, sz: float, margin: float, gap := 0.5) -> bool:
-	var ax := Vector2(cos(rot), -sin(rot))
-	var az := Vector2(sin(rot), cos(rot))
-	var me := [c, ax, az, sx * 0.5, sz * 0.5]
-	for o in _occ:
-		if _overlaps(me, o, margin):
-			_rej["occupé"] = _rej.get("occupé", 0) + 1
-			return false
-	for u in [-0.5, 0.0, 0.5]:
-		for v in [-0.5, 0.0, 0.5]:
-			var p: Vector2 = c + ax * sx * u + az * sz * v
+	return _free_rect2(World.rect(c, rot, sx * 0.5, sz * 0.5), World.rect(c, rot, sx * 0.5, sz * 0.5), margin, gap)
+
+## Idem avec deux rectangles : `full` (emprise complète, comparée à la liste avec la
+## marge) et `ground` (emprise au sol : écart aux rues, au mur d'enceinte, à la
+## terrasse et au canal).
+func _free_rect2(full: Array, ground: Array, margin: float, gap: float) -> bool:
+	if _occ_hit(full, margin):
+		_rej["occupé"] = _rej.get("occupé", 0) + 1
+		return false
+	if _street_gap(ground, gap) < gap:
+		_rej["rue"] = _rej.get("rue", 0) + 1
+		return false
+	var c: Vector2 = ground[0]
+	for u in [-1.0, 0.0, 1.0]:
+		for v in [-1.0, 0.0, 1.0]:
+			var p: Vector2 = c + ground[1] * ground[3] * u + ground[2] * ground[4] * v
 			if not Geometry2D.is_point_in_polygon(p, _wall) or _dist_poly_edges(p, _wall) < 3.5:
 				_rej["mur"] = _rej.get("mur", 0) + 1
 				return false
 			if Geometry2D.is_point_in_polygon(p, _upper) or _dist_poly_edges(p, _upper) < 1.5:
 				_rej["terrasse"] = _rej.get("terrasse", 0) + 1
 				return false
-			if _street_clearance(p) < gap:
-				_rej["rue"] = _rej.get("rue", 0) + 1
-				return false
 			if _canal_dist(p) < L.CANAL_HW + 10.0:
 				_rej["canal"] = _rej.get("canal", 0) + 1
 				return false
 	return true
+
+## Hall (maison, atelier) de w x d posable en c ? Son emprise complète est celle du toit
+## (débord de 1,8 m) et de la marche d'entrée (2,2 m devant le mur) ; au sol : socle +
+## marche. (Kit.hall : socle w+2,4 ; toit w+3,6 ; marche jusqu'à d/2+2,2 vers +Z local.)
+func _free_hall(c: Vector2, rot: float, w: float, d: float, margin: float, gap: float) -> bool:
+	var az := Vector2(sin(rot), cos(rot))
+	var full := World.rect(c + az * 0.2, rot, w * 0.5 + 1.8, d * 0.5 + 2.0)
+	var ground := World.rect(c + az * 0.5, rot, w * 0.5 + 1.2, d * 0.5 + 1.7)
+	return _free_rect2(full, ground, margin, gap)
 
 ## Réserve un passage libre devant la porte d'un bâtiment visitable.
 func _reserve_door(b: Node3D, depth := 7.0) -> void:
@@ -369,7 +480,7 @@ func _plaza_and_shops() -> void:
 		var a3 := deg_to_rad(deg)
 		var c3 := Vector2(F.x, F.z) + Vector2(cos(a3), sin(a3)) * (L.PLAZA_R + 9.0)
 		var rot3 := _face_point(c3, Vector2(F.x, F.z))
-		k.hall(Vector3(c3.x, 0, c3.y), rot3, 10, 7, 4.5, Kit.ROOF_SLATE, 2)
+		k.tag(k.hall(Vector3(c3.x, 0, c3.y), rot3, 10, 7, 4.5, Kit.ROOF_SLATE, 2), "maison")
 		_reserve_rect(c3, rot3, 12.4, 9.4)
 
 ## Étals : le long de l'avenue (entre la place et le canal) et autour de la place.
@@ -418,9 +529,8 @@ func _artisans_and_fields() -> void:
 	_reserve_door(shops["forge"], 4.0)
 	for c in [Vector2(-178, 72), Vector2(-128, 140), Vector2(-160, 150), Vector2(-190, 132), Vector2(-136, 82)]:
 		var rot := _face_street(c)
-		if _free_rect(c, rot, 11.4, 8.4, 0.6):
-			k.workshop(Vector3(c.x, 0, c.y), rot)
-			_reserve_rect(c, rot, 11.4, 8.4)
+		if _free_hall(c, rot, 9.0, 6.0, 0.6, 0.5):
+			_commit(k.workshop(Vector3(c.x, 0, c.y), rot), 0.0, 0.0)
 	# Moulin à eau au bord du canal : on cherche une place libre près de (-123, 30).
 	var mi := 0
 	for i in _canal.size():
@@ -439,7 +549,7 @@ func _artisans_and_fields() -> void:
 				var rot := atan2(nrm.y, -nrm.x)                  # roue (+X local) face au canal
 				var ok := true
 				for o in _occ:
-					if _overlaps([c, Vector2(cos(rot), -sin(rot)), Vector2(sin(rot), cos(rot)), 6.0, 5.5], o, 0.8):
+					if _overlaps(World.rect(c, rot, 6.0, 5.5), o, 0.8):
 						ok = false
 						break
 				var sc := _street_clearance(c)
@@ -453,6 +563,7 @@ func _artisans_and_fields() -> void:
 	var mill: Node3D = k.watermill(Vector3(mc.x, 0, mc.y), mrot)
 	mill_wheel = mill.get_meta("wheel")
 	_reserve_rect(mc, mrot, 12.0, 11.0)
+	_reserve_built(mill)
 	set_meta("mill", Vector3(mc.x, 0, mc.y))
 	# Potagers des cultivateurs (nord-ouest).
 	var crops := [Color(0.45, 0.62, 0.22), Color(0.86, 0.72, 0.30), Color(0.55, 0.66, 0.28)]
@@ -506,6 +617,8 @@ func _district_shops() -> void:
 					var rot := atan2(face.x, face.y)
 					if _free_rect(c, rot, 14.0, 13.0, 0.6, 0.3):
 						var node: Node3D = k.shop(Vector3(c.x, 0, c.y), rot, entry[1])
+						if not _commit(node, 0.3, 0.3):
+							continue
 						shops2[entry[0]] = node
 						_reserve_rect(c, rot, 14.0, 13.0)
 						_reserve_door(node, 3.0)
@@ -534,27 +647,33 @@ func _organic_houses() -> void:
 			for side in [-1, 1]:
 				var hw := rng.randf_range(6.0, 10.0)
 				var hd := rng.randf_range(5.0, 7.0)
-				var c: Vector2 = pts[i] + nrm * side * (w * 0.5 + (hd + 2.4) * 0.5 + 0.4 + rng.randf_range(0.0, 1.0))
+				# Recul : la marche d'entrée (1 m devant le socle) s'arrête de 0,15 à 0,75 m
+				# du bord de la rue (avant : socle à 0,4-1,4 m, la marche mordait sur le pavé).
+				var c: Vector2 = pts[i] + nrm * side * (w * 0.5 + (hd + 2.4) * 0.5 + 1.15 + 0.6 * rng.randf_range(0.0, 1.0))
 				var face: Vector2 = -nrm * side
 				var rot := atan2(face.x, face.y) + rng.randf_range(-0.1, 0.1)
-				if not _free_rect(c, rot, hw + 2.4, hd + 2.4, 0.6, 0.2):
+				# Toits voisins à 0,2 m au moins (avant : socles à 0,6 m, avant-toits imbriqués).
+				if not _free_hall(c, rot, hw, hd, 0.2, 0.05):
 					continue
 				_house(c, rot, hw, hd, roofs)
-				_reserve_rect(c, rot, hw + 2.4, hd + 2.4)
-	for attempt in 6000:
+	# Remplissage : plus d'essais qu'avant (6000), pour garder la densité malgré les
+	# emprises réelles (avant-toits et marches), plus grandes que les socles d'avant.
+	for attempt in 12000:
 		var c := Vector2(rng.randf_range(-235, 235), rng.randf_range(-40, 235))
 		var hw := rng.randf_range(5.0, 8.5)
 		var hd := rng.randf_range(4.5, 6.5)
 		var rot := _face_street(c) + rng.randf_range(-0.3, 0.3)
-		if not _free_rect(c, rot, hw + 2.4, hd + 2.4, 1.6, 1.2):
+		# Ruelles : toits à 0,4 m au moins (= socles à 1,6 m, comme avant).
+		if not _free_hall(c, rot, hw, hd, 0.4, 1.2):
 			continue
 		_house(c, rot, hw, hd, roofs)
-		_reserve_rect(c, rot, hw + 2.4, hd + 2.4)
 
+## Maison (hall) posée puis vérifiée sur son emprise mesurée (retirée si elle déborde).
 func _house(c: Vector2, rot: float, hw: float, hd: float, roofs: Array) -> void:
-	house_count += 1
 	var tiers := 2 if rng.randf() < 0.3 else 1
-	k.hall(Vector3(c.x, 0, c.y), rot, hw, hd, rng.randf_range(3.6, 4.6), roofs[rng.randi() % roofs.size()], tiers)
+	var n: Node3D = k.tag(k.hall(Vector3(c.x, 0, c.y), rot, hw, hd, rng.randf_range(3.6, 4.6), roofs[rng.randi() % roofs.size()], tiers), "maison")
+	if _commit(n):
+		house_count += 1
 
 func _street_life() -> void:
 	for si in [0, 1, 2, 3, 4, 5, 6, 7, 8]:
@@ -608,10 +727,12 @@ func _noble_quarter() -> void:
 	k.gateway(Vector3(0, y, -100), 0.0, 10.0, 8.0)
 	var compounds := [
 		[Vector3(-45, y, -118), 0.06, 26, 22, Kit.ROOF_RED], [Vector3(-100, y, -120), -0.05, 26, 22, Kit.ROOF_SLATE],
-		[Vector3(-155, y, -118), 0.08, 24, 22, Kit.ROOF_TEAL], [Vector3(-205, y, -150), -0.1, 20, 20, Kit.ROOF_RED],
+		# (-205, -150) -> (-202, -149) : son mur ouest entrait de 1,5 m dans la muraille.
+		[Vector3(-155, y, -118), 0.08, 24, 22, Kit.ROOF_TEAL], [Vector3(-202, y, -149), -0.1, 20, 20, Kit.ROOF_RED],
 		[Vector3(-120, y, -175), 0.04, 24, 20, Kit.ROOF_SLATE], [Vector3(-160, y, -180), -0.06, 20, 18, Kit.ROOF_TEAL],
 		[Vector3(-55, y, -150), 0.0, 22, 16, Kit.ROOF_RED], [Vector3(36, y, -120), 0.05, 24, 22, Kit.ROOF_SLATE],
-		[Vector3(-200, y, -100), 0.12, 18, 18, Kit.ROOF_SLATE],
+		# (-200, -100) -> (-201, -102.5) : son angle nord-est était posé sur le bout de l'allée.
+		[Vector3(-201, y, -102.5), 0.12, 18, 18, Kit.ROOF_SLATE],
 	]
 	for c in compounds:
 		k.compound(c[0], c[1], c[2], c[3], c[4])
@@ -624,7 +745,8 @@ func _noble_quarter() -> void:
 	for p in [Vector3(-60, y, -76), Vector3(-175, y, -68), Vector3(48, y, -96)]:
 		k.tree_willow(p, 1.0)
 	# Belvédères au bord de la terrasse : vues sur la ville basse.
-	for b in [Vector3(-150, y, -52), Vector3(-90, y, -48), Vector3(40, y, -56)]:
+	# (-150, -52) -> (-150, -49.5) : le socle débordait de 2 m sur l'allée haute.
+	for b in [Vector3(-150, y, -49.5), Vector3(-90, y, -48), Vector3(40, y, -56)]:
 		k.pavilion(b, 0.0, 4.5, 4.5, 3.2, Kit.ROOF_TEAL)
 	set_meta("belvedere", Vector3(-90, y, -48))
 
@@ -653,7 +775,7 @@ func _dragon_pavilion() -> void:
 	for xs in [-1, 1]:
 		k.guard_post(Vector3(150 + xs * 14.0, y, -99.5), PI if xs > 0 else PI)
 	# Podium et palais.
-	k.box(null, Vector3(150, y + 1.5, -128), Vector3(52, 3.0, 42), Kit.STONE)
+	k.tag(k.box(null, Vector3(150, y + 1.5, -128), Vector3(52, 3.0, 42), Kit.STONE), "podium")
 	k.box(null, Vector3(150, y + 2.6, -106.95), Vector3(52, 0.5, 0.15), Kit.LACQUER, false)
 	k.stairs(Vector3(150, y, -101), 0.0, 12.0, 6.0, 3.0)
 	for seg in [[Vector2(124.4, -107.4), Vector2(142.6, -107.4)], [Vector2(157.4, -107.4), Vector2(175.6, -107.4)],

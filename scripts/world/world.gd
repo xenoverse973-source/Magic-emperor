@@ -231,14 +231,26 @@ func _heightfield() -> void:
 				h = lerpf(minf(h, L.CANAL_LEVEL - 2.5), h, smoothstep(12.0, 22.0, pd))
 			heights[idx] = h
 	_carve_forest_water()
+	_plan_roads()
 	_flatten_plots()
 
 ## Parcelles cultivées et fermes hors les murs : [centre, rotation, demi-taille, couleur].
 ## Calculées une fois (même tirage que l'ancien placement) : le terrain est aplani
 ## dessous en terrasses, puis _fields() y pose les cultures.
+## Chaque parcelle / ferme est VÉRIFIÉE avant d'être retenue (liste d'emprises partagée,
+## routes, sentiers, enceinte de la ville, eau) : si sa place est prise, on la décale
+## (au plus près), puis on la réduit ; une ferme qui ne trouve pas de place n'est pas posée.
 var plots: Array = []
 
+## Emprises de TOUTES les constructions (monde, ville, forêt) : une seule liste,
+## partagée avec la ville (city.gd la reprend comme sa liste _occ) et vérifiée avant
+## chaque pose. Format : [centre, axe x, axe z, demi-x, demi-z, rayon].
+var footprints: Array = []
+
+const FARM_HALF := Vector2(6.3, 5.2)     # emprise d'une ferme (hall 9 x 6, toit et marche compris)
+
 func _plan_plots() -> void:
+	_reserve_city_enceinte()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 99
 	var crops := [Color(0.45, 0.62, 0.22), Color(0.86, 0.72, 0.30), Color(0.55, 0.66, 0.28), Color(0.78, 0.62, 0.26)]
@@ -248,8 +260,112 @@ func _plan_plots() -> void:
 				var c: Vector2 = origin + Vector2(px * 34.0, pz * 26.0)
 				var col: Color = crops[rng.randi() % crops.size()]
 				var rot := rng.randf_range(-0.08, 0.08)
-				plots.append([c, rot, Vector2(15.5, 12.0), col])
-		plots.append([origin + Vector2(-26, -16), 0.3, Vector2(5.5, 4.0), null])   # ferme
+				var spot := _find_site(c, rot, Vector2(15.5, 12.0), 12, [1.0, 0.85, 0.7])
+				if not spot.is_empty():
+					plots.append([spot[0], rot, spot[1], col])
+					reserve(rect(spot[0], rot, spot[1].x, spot[1].y))
+		var fc: Vector2 = origin + Vector2(-26, -16)
+		var fspot := _find_site(fc, 0.3, FARM_HALF, 45, [1.0])
+		if not fspot.is_empty():
+			plots.append([fspot[0], 0.3, Vector2(5.5, 4.0), null])   # ferme
+			reserve(rect(fspot[0], 0.3, FARM_HALF.x, FARM_HALF.y))
+
+# --- Liste d'emprises partagée --------------------------------------------------------
+
+## Rectangle orienté (rotation y = rot, comme Node3D.rotation.y) de demi-tailles hx, hz.
+static func rect(c: Vector2, rot: float, hx: float, hz: float) -> Array:
+	return [c, Vector2(cos(rot), -sin(rot)), Vector2(sin(rot), cos(rot)), hx, hz, Vector2(hx, hz).length()]
+
+static func overlaps(a: Array, b: Array, margin: float) -> bool:
+	var d: Vector2 = b[0] - a[0]
+	if d.length() > a[5] + b[5] + margin:
+		return false
+	for axis in [a[1], a[2], b[1], b[2]]:
+		var ra: float = a[3] * absf(a[1].dot(axis)) + a[4] * absf(a[2].dot(axis))
+		var rb: float = b[3] * absf(b[1].dot(axis)) + b[4] * absf(b[2].dot(axis))
+		if absf(d.dot(axis)) > ra + rb + margin:
+			return false
+	return true
+
+## Distance d'un segment au rectangle orienté r (0 s'ils se coupent).
+static func seg_rect_dist(r: Array, a: Vector2, b: Vector2) -> float:
+	var la := Vector2((a - r[0]).dot(r[1]), (a - r[0]).dot(r[2]))
+	var lb := Vector2((b - r[0]).dot(r[1]), (b - r[0]).dot(r[2]))
+	var hx: float = r[3]
+	var hz: float = r[4]
+	if (absf(la.x) <= hx and absf(la.y) <= hz) or (absf(lb.x) <= hx and absf(lb.y) <= hz):
+		return 0.0
+	var cs := [Vector2(-hx, -hz), Vector2(hx, -hz), Vector2(hx, hz), Vector2(-hx, hz)]
+	for i in 4:
+		if Geometry2D.segment_intersects_segment(la, lb, cs[i], cs[(i + 1) % 4]) != null:
+			return 0.0
+	var best := minf(Vector2(maxf(absf(la.x) - hx, 0.0), maxf(absf(la.y) - hz, 0.0)).length(),
+		Vector2(maxf(absf(lb.x) - hx, 0.0), maxf(absf(lb.y) - hz, 0.0)).length())
+	for cp in cs:
+		best = minf(best, Geometry2D.get_closest_point_to_segment(cp, la, lb).distance_to(cp))
+	return best
+
+## Plus petit écart entre le rectangle r et une polyligne de largeur w (négatif : dessus).
+static func polyline_gap(r: Array, pts: PackedVector2Array, w: float) -> float:
+	var best := INF
+	for i in pts.size() - 1:
+		var q := Geometry2D.get_closest_point_to_segment(r[0], pts[i], pts[i + 1])
+		if q.distance_to(r[0]) - r[5] - w * 0.5 > best:
+			continue
+		best = minf(best, seg_rect_dist(r, pts[i], pts[i + 1]) - w * 0.5)
+	return best
+
+func reserve(r: Array) -> void:
+	footprints.append(r)
+
+## Enregistre l'emprise réelle (maillages) d'une construction posée.
+func reserve_node(n: Node3D) -> Node3D:
+	var r: Array = Kit.footprint(n)
+	if not r.is_empty():
+		footprints.append(r)
+	return n
+
+## Emplacement libre hors les murs ? (emprises, routes et sentiers, enceinte, eau)
+func site_free(r: Array, margin := 1.0, road_gap := 1.0) -> bool:
+	if r[0].length() < L.CITY_RADIUS * 0.8:
+		return false   # jamais dans la ville
+	for o in footprints:
+		if overlaps(r, o, margin):
+			return false
+	for rd in road_plan + trails:
+		if polyline_gap(r, rd[0], rd[1]) < road_gap:
+			return false
+	for i in 4:
+		var p: Vector2 = r[0] + r[1] * r[3] * (1 if i % 2 == 0 else -1) + r[2] * r[4] * (1 if i < 2 else -1)
+		if Geometry2D.is_point_in_polygon(p, _wall) or p.distance_to(LAKE_C) < LAKE_R * 1.4:
+			return false
+	return polyline_gap(r, river_pts, RIVER_HW * 2.0) > 6.0 and polyline_gap(r, canal_pts, L.CANAL_HW * 2.0) > 8.0
+
+## Cherche, au plus près de c, une place libre pour un rectangle de demi-taille half ;
+## essaie chaque réduction de scales dans l'ordre. Renvoie [centre, demi-taille] ou [].
+func _find_site(c: Vector2, rot: float, half: Vector2, reach: int, scales: Array) -> Array:
+	var offs := []
+	for dx in range(-reach, reach + 1):
+		for dz in range(-reach, reach + 1):
+			if dx * dx + dz * dz <= reach * reach:
+				offs.append(Vector2(dx, dz))
+	offs.sort_custom(func(a, b): return a.length_squared() < b.length_squared())
+	for s in scales:
+		var h: Vector2 = half * s
+		for o in offs:
+			if site_free(rect(c + o, rot, h.x, h.y)):
+				return [c + o, h]
+	return []
+
+## L'enceinte de la ville (tours et murailles, d'après le plan) entre dans la liste dès le
+## départ : les fermes et les champs restent à distance des remparts.
+func _reserve_city_enceinte() -> void:
+	for i in L.WALL.size():
+		var a: Vector2 = L.WALL[i]
+		var b: Vector2 = L.WALL[(i + 1) % L.WALL.size()]
+		footprints.append(rect(a, 0.0, 5.5, 5.5))                         # tour (9,1 m) + 1 m
+		var dir := (b - a).normalized()
+		footprints.append(rect((a + b) * 0.5, atan2(dir.x, dir.y), 3.2, a.distance_to(b) * 0.5))   # muraille (4,4 m) + 1 m
 
 ## Aplanit le terrain sous chaque parcelle (niveau = hauteur moyenne), raccord sur 6 m.
 func _flatten_plots() -> void:
@@ -267,7 +383,16 @@ func _flatten_plots() -> void:
 				n += 1
 		level /= n
 		pl.append(level)
-		var reach := half.length() + 8.0
+		# Talus praticable : le raccord (6 m, comme avant) s'élargit si la terrasse est
+		# haute ou basse par rapport au terrain voisin, pour que sa pente reste sous ~40°
+		# (une parcelle déplacée pour libérer une route ne doit pas dresser de mur).
+		var drop := 0.0
+		for sx in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+			for sz in [-1.0, 1.0]:
+				for q in [c + Vector2(sx * half.x, sz * (half.y + 6.0)).rotated(-rot), c + Vector2(sz * (half.x + 6.0), sx * half.y).rotated(-rot)]:
+					drop = maxf(drop, absf(height_at(q.x, q.y) - level))
+		var blend := maxf(6.0, drop * 1.8)
+		var reach := half.length() + blend + 2.0
 		var ci := int((c.x - X0) / CELL)
 		var cj := int((c.y - Z0) / CELL)
 		var rc := int(reach / CELL) + 1
@@ -275,9 +400,9 @@ func _flatten_plots() -> void:
 			for j in range(maxi(cj - rc, 0), mini(cj + rc, NZ) + 1):
 				var local := (Vector2(X0 + i * CELL, Z0 + j * CELL) - c).rotated(rot)
 				var out := Vector2(maxf(absf(local.x) - half.x, 0.0), maxf(absf(local.y) - half.y, 0.0)).length()
-				if out < 6.0:
+				if out < blend:
 					var idx := i * (NZ + 1) + j
-					heights[idx] = lerpf(level, heights[idx], smoothstep(0.0, 6.0, out))
+					heights[idx] = lerpf(level, heights[idx], smoothstep(0.0, blend, out))
 
 func height_at(x: float, z: float) -> float:
 	var fx := clampf((x - X0) / CELL, 0.0, NX - 0.001)
@@ -533,6 +658,29 @@ func _bridge_site() -> Dictionary:
 	var t := (river_pts[mini(best + 1, river_pts.size() - 1)] - river_pts[maxi(best - 1, 0)]).normalized()
 	return {"pos": river_pts[best], "tangent": t, "level": river_lvl[best]}
 
+## Tracé des routes hors les murs, calculé AVANT les champs (qui doivent les éviter).
+var road_plan: Array = []   # [PackedVector2Array, largeur]
+
+func _plan_roads() -> void:
+	var site := _bridge_site()
+	var p: Vector2 = site.pos
+	var tan: Vector2 = site.tangent
+	var across := Vector2(-tan.y, tan.x)
+	if across.y < 0:
+		across = -across
+	var half_len := RIVER_HW + 5.0
+	var run := 14.0
+	var south := p + across * (half_len + run + 2.0)
+	road_plan = [
+		[PackedVector2Array([Vector2(0, 242), Vector2(0, 280), p - across * (half_len + run + 2.0)]), 8.0],
+		[PackedVector2Array([south, south + Vector2(-40, 30), Vector2(-200, 410), LAKE_C + Vector2(70, -30)]), 5.0],
+		# Chemin vers les quais (est) : le coude passe à 11 m de la tour d'angle (205, 190)
+		# (en (150, 262), la route en frôlait le pied).
+		[PackedVector2Array([Vector2(0, 280), Vector2(154, 268), Vector2(L.DOCKS.x - 30.0, L.DOCKS.y + 40.0), Vector2(L.DOCKS.x - 26.0, L.DOCKS.y)]), 5.0],
+		# Chemin vers la cascade (nord-ouest).
+		[PackedVector2Array([Vector2(-60, 262), Vector2(-250, 200), Vector2(-275, 60), L.POOL + Vector2(20, 26)]), 4.5],
+	]
+
 func _roads_and_bridge() -> void:
 	var site := _bridge_site()
 	var p: Vector2 = site.pos
@@ -543,7 +691,7 @@ func _roads_and_bridge() -> void:
 	var lvl: float = site.level
 	var deck_y := lvl + 3.2
 	var half_len := RIVER_HW + 5.0
-	var n: Node3D = k.node(null, Vector3(p.x, 0, p.y), atan2(across.x, across.y))
+	var n: Node3D = k.tag(k.node(null, Vector3(p.x, 0, p.y), atan2(across.x, across.y)), "pont")
 	k.box(n, Vector3(0, deck_y - 0.2, 0), Vector3(8, 0.4, half_len * 2.0), Kit.STONE)
 	var run := 14.0
 	for s in [-1, 1]:
@@ -570,12 +718,9 @@ func _roads_and_bridge() -> void:
 	set_meta("bridge_center", Vector3(p.x, deck_y, p.y))
 	set_meta("bridge_south", Vector3(p.x, 0, p.y) + Vector3(across.x, 0, across.y) * (half_len + run + 4.0))
 	set_meta("bridge_north", Vector3(p.x, 0, p.y) - Vector3(across.x, 0, across.y) * (half_len + run + 4.0))
-	_road(PackedVector2Array([Vector2(0, 242), Vector2(0, 280), p - across * (half_len + run + 2.0)]), 8.0)
-	var south := p + across * (half_len + run + 2.0)
-	_road(PackedVector2Array([south, south + Vector2(-40, 30), Vector2(-200, 410), LAKE_C + Vector2(70, -30)]), 5.0)
-	# Chemin vers les quais (est) et vers la cascade (nord-ouest).
-	_road(PackedVector2Array([Vector2(0, 280), Vector2(150, 262), Vector2(L.DOCKS.x - 30.0, L.DOCKS.y + 40.0), Vector2(L.DOCKS.x - 26.0, L.DOCKS.y)]), 5.0)
-	_road(PackedVector2Array([Vector2(-60, 262), Vector2(-250, 200), Vector2(-275, 60), L.POOL + Vector2(20, 26)]), 4.5)
+	reserve_node(n)
+	for rd in road_plan:   # tracés calculés par _plan_roads()
+		_road(rd[0], rd[1])
 
 var roads: Array = []   # [PackedVector2Array, largeur] (routes hors les murs)
 
@@ -625,7 +770,7 @@ func _docks() -> void:
 		var shore: Vector2 = base + to_bank * (RIVER_HW + 14.0)
 		var tip: Vector2 = base + to_bank * (RIVER_HW - 4.0)
 		var mid: Vector2 = (shore + tip) * 0.5
-		var n: Node3D = k.node(null, Vector3(mid.x, 0, mid.y), atan2(to_bank.x, to_bank.y))
+		var n: Node3D = k.tag(k.node(null, Vector3(mid.x, 0, mid.y), atan2(to_bank.x, to_bank.y)), "ponton")
 		var len: float = shore.distance_to(tip)
 		k.box(n, Vector3(0, deck_y - 0.15, 0), Vector3(3.2, 0.3, len), Kit.WOOD)
 		for zz in range(int(-len * 0.5), int(len * 0.5), 3):
@@ -635,6 +780,7 @@ func _docks() -> void:
 		var boat: Node3D = k.node(n, Vector3(3.6, lvl + 0.25, -len * 0.25), 0.0)
 		k.box(boat, Vector3(0, 0, 0), Vector3(2.0, 0.7, 6.0), Kit.WOOD.darkened(0.1), false)
 		k.box(boat, Vector3(0, 0.9, 0.5), Vector3(1.6, 0.1, 2.2), Kit.CLOTH[1], false)
+		reserve_node(n)
 	# Rampe d'accès pour descendre du talus vers les pontons.
 	var shore0 := p + to_bank * (RIVER_HW + 14.0)
 	var land := p + to_bank * (RIVER_HW + 26.0)
@@ -645,7 +791,7 @@ func _docks() -> void:
 	var rv: Node3D = k.box(rn, Vector3(0, deck_y + rise * 0.5 - 0.15, 0), Vector3(6, 0.3, sqrt(144.0 + rise * rise) + 0.4), Kit.WOOD, false)
 	rv.rotation.x = -atan2(rise, 12.0)
 	var wh := p + to_bank * (RIVER_HW + 40.0)
-	k.hall(Vector3(wh.x, height_at(wh.x, wh.y), wh.y), atan2(-to_bank.x, -to_bank.y), 14, 8, 4.5, Kit.ROOF_TEAL)
+	reserve_node(k.tag(k.hall(Vector3(wh.x, height_at(wh.x, wh.y), wh.y), atan2(-to_bank.x, -to_bank.y), 14, 8, 4.5, Kit.ROOF_TEAL), "entrepot"))
 	set_meta("docks", Vector3(p.x + to_bank.x * (RIVER_HW + 2.0), deck_y, p.y + to_bank.y * (RIVER_HW + 2.0)))
 	set_meta("docks_land", Vector3(land.x, gy, land.y))
 
@@ -656,13 +802,15 @@ func _fields() -> void:
 		var c: Vector2 = pl[0]
 		var level: float = pl[4]
 		if pl[3] == null:
-			k.hall(Vector3(c.x, level, c.y), pl[1], 9, 6, 3.6, Color(0.35, 0.33, 0.33))
+			k.tag(k.hall(Vector3(c.x, level, c.y), pl[1], 9, 6, 3.6, Color(0.35, 0.33, 0.33)), "ferme")
 			continue
-		var n: Node3D = k.node(null, Vector3(c.x, level, c.y), pl[1])
-		for row in range(-10, 11, 2):
-			k.box(n, Vector3(0, 0.25, row), Vector3(28, 0.5, 0.9), pl[3], false)
+		var n: Node3D = k.tag(k.node(null, Vector3(c.x, level, c.y), pl[1]), "champ")
+		var half: Vector2 = pl[2]   # pleine taille (15,5 ; 12) : 11 rangs de 28 m, clôtures de 30 m à +-11,5 m
+		var rows := int(half.y - 2.0)
+		for row in range(-rows, rows + 1, 2):
+			k.box(n, Vector3(0, 0.25, row), Vector3(half.x * 2.0 - 3.0, 0.5, 0.9), pl[3], false)
 		for zs in [-1, 1]:
-			k.box(n, Vector3(0, 0.5, zs * 11.5), Vector3(30, 0.12, 0.12), Kit.WOOD, false)
+			k.box(n, Vector3(0, 0.5, zs * (half.y - 0.5)), Vector3(half.x * 2.0 - 1.0, 0.12, 0.12), Kit.WOOD, false)
 	set_meta("fields", Vector3(-193, height_at(-193, 275), 275))
 
 ## Belvédère sur une colline à l'est : un but visible et atteignable.
@@ -675,7 +823,7 @@ func _viewpoint_shrine() -> void:
 			if hh > best_h and hh < 70.0:
 				best_h = hh
 				best = Vector2(x, z)
-	k.pavilion(Vector3(best.x, height_at(best.x, best.y) - 0.2, best.y), 0.6, 5.0, 5.0, 3.4, Kit.ROOF_RED)
+	reserve_node(k.pavilion(Vector3(best.x, height_at(best.x, best.y) - 0.2, best.y), 0.6, 5.0, 5.0, 3.4, Kit.ROOF_RED))
 	set_meta("hill_shrine", Vector3(best.x, height_at(best.x, best.y), best.y))
 
 # --- Forêt : ruisseau, cascade de la falaise, bassin, étang, sentiers ----------------

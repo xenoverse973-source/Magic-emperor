@@ -689,8 +689,16 @@ func _clearings_and_viewpoint() -> void:
 	var dirt := Color(0.50, 0.40, 0.28)
 	# Clairière du bûcheron : cabane, piles de bûches, souches, billot et hache.
 	var cb: Vector2 = FL.CLEARINGS[0][1]
+	# Cabane : à sa place prévue si elle est libre, sinon à la première place libre de la
+	# clairière (liste d'emprises partagée, sentiers). Prévue en (-12, 10), elle était
+	# posée sur le sentier principal qui traverse la clairière ; (-12, -3) la met à 11 m
+	# de son axe, à l'écart du feu de camp et des souches.
 	var hut_p := cb + Vector2(-12, 10)
-	_cabin(hut_p, 0.6)
+	for o in [Vector2(-12, 10), Vector2(-12, -3), Vector2(-14, -8)]:
+		if world.site_free(world.rect(cb + o, 0.6, 4.4, 3.5), 1.0, 1.5):
+			hut_p = cb + o
+			break
+	world.reserve_node(_cabin(hut_p, 0.6))
 	for i in 3:
 		var lp := cb + Vector2(8 + i * 3.2, -6 + i * 1.5)
 		var n: Node3D = k.node(self, _ground(lp), 0.6)
@@ -713,7 +721,7 @@ func _clearings_and_viewpoint() -> void:
 	# Clairière de l'autel : ruine de sanctuaire, piliers brisés, stèle, vieil arbre.
 	var ca: Vector2 = FL.CLEARINGS[1][1]
 	var base := _ground(ca)
-	var shrine: Node3D = k.node(self, base - Vector3(0, 0.4, 0), 0.3)
+	var shrine: Node3D = k.tag(k.node(self, base - Vector3(0, 0.4, 0), 0.3), "sanctuaire")
 	k.box(shrine, Vector3(0, 0.4, 0), Vector3(12, 0.8, 12), Kit.STONE_DARK)
 	k.box(shrine, Vector3(0, 1.0, 0), Vector3(8, 0.4, 8), Kit.STONE)
 	k.box(shrine, Vector3(0, 0.6, 6.6), Vector3(4, 0.4, 1.4), Kit.STONE, false)
@@ -725,15 +733,17 @@ func _clearings_and_viewpoint() -> void:
 	k.cylinder(shrine, Vector3(0, 2.7, 0), 0.35, 0.45, 0.6, Kit.GOLD.darkened(0.2), 10)
 	k.box(shrine, Vector3(2.0, 1.6, 4.5), Vector3(1.2, 2.4, 0.35), Kit.STONE_DARK)    # stèle
 	k.box(shrine, Vector3(-3.6, 1.4, -1.5), Vector3(1.8, 0.6, 0.6), Kit.STONE_DARK.lightened(0.1), false)   # pilier tombé
+	world.reserve_node(shrine)
 	_manual.append(["geant", _ground(ca + Vector2(-20, -14)) - Vector3(0, 0.5, 0), 1.0, 0.7])
 	_signpost(ca + Vector2(18, 20), 0.6)
 	# Clairière de l'étang : camp de chasseurs (tente, feu, séchoir).
 	var ce: Vector2 = FL.CLEARINGS[2][1]
 	var camp := ce + Vector2(18, -8)
-	var tent: Node3D = k.node(self, _ground(camp), 0.9)
+	var tent: Node3D = k.tag(k.node(self, _ground(camp), 0.9), "tente")
 	for s in [-1, 1]:
 		var panel = k.box(tent, Vector3(s * 0.9, 1.1, 0), Vector3(0.08, 2.6, 3.6), Color(0.62, 0.55, 0.42))
 		panel.rotation.z = -s * 0.62
+	world.reserve_node(tent)
 	_campfire(camp + Vector2(-4, 3))
 	var rack: Node3D = k.node(self, _ground(camp + Vector2(4, 4)), 0.2)
 	for xs in [-1, 1]:
@@ -751,22 +761,23 @@ func _clearings_and_viewpoint() -> void:
 			shore = q - to_lake * 4.0
 			break
 	var deck_y: float = world.lake_level + 0.7
-	var pier: Node3D = k.node(self, Vector3(shore.x, 0, shore.y) + Vector3(to_lake.x, 0, to_lake.y) * 9.0, atan2(to_lake.x, to_lake.y))
+	var pier: Node3D = k.tag(k.node(self, Vector3(shore.x, 0, shore.y) + Vector3(to_lake.x, 0, to_lake.y) * 9.0, atan2(to_lake.x, to_lake.y)), "ponton")
 	k.box(pier, Vector3(0, deck_y - 0.15, 0), Vector3(2.6, 0.3, 22.0), Kit.WOOD)
 	for zz in range(-10, 11, 4):
 		for xs in [-1, 1]:
 			k.cylinder(pier, Vector3(xs * 1.2, deck_y - 1.5, zz), 0.14, 0.14, 3.0, Kit.WOOD.darkened(0.2), 6)
 	var boat: Node3D = k.node(pier, Vector3(2.8, world.lake_level + 0.2, 6.0), 0.1)
 	k.box(boat, Vector3.ZERO, Vector3(1.8, 0.6, 5.0), Kit.WOOD.darkened(0.1), false)
+	world.reserve_node(pier)
 	set_meta("pier", Vector3(shore.x, deck_y, shore.y) + Vector3(to_lake.x, 0, to_lake.y) * 12.0)
 	_signpost(Vector2(-262, 470), 2.9)
 	# Belvédère au bord de la falaise.
 	_viewpoint()
 
 ## Cabane de bûcheron en rondins.
-func _cabin(p: Vector2, rot: float) -> void:
+func _cabin(p: Vector2, rot: float) -> Node3D:
 	var g := _ground(p)
-	var n: Node3D = k.node(self, g - Vector3(0, 0.3, 0), rot)
+	var n: Node3D = k.tag(k.node(self, g - Vector3(0, 0.3, 0), rot), "cabane")
 	var log_col := Color(0.42, 0.28, 0.17)
 	k.box(n, Vector3(0, 0.25, 0), Vector3(7.4, 0.5, 5.4), Kit.STONE_DARK)
 	for row in 7:
@@ -787,6 +798,7 @@ func _cabin(p: Vector2, rot: float) -> void:
 	k.roof(n, Vector3(0, 3.7, 0), 8.6, 6.8, 2.0, Color(0.25, 0.22, 0.18), 0.4)
 	k.box(n, Vector3(1.8, 4.6, 1.2), Vector3(0.7, 2.0, 0.7), Kit.STONE_DARK, false)   # cheminée
 	k.smoke(n, Vector3(1.8, 5.8, 1.2))
+	return n
 
 func _campfire(c: Vector2) -> void:
 	var g := _ground(c)
@@ -830,7 +842,7 @@ func _viewpoint() -> void:
 		for sv in [-7.0, 0.0, 7.0]:
 			var q: Vector2 = vp + d * su + e * sv
 			top = maxf(top, world.height_at(q.x, q.y))
-	var n: Node3D = k.node(self, Vector3(vp.x, top, vp.y), rot)
+	var n: Node3D = k.tag(k.node(self, Vector3(vp.x, top, vp.y), rot), "belvedere")
 	k.box(n, Vector3(0, -1.2, 0), Vector3(16, 2.6, 12), Kit.STONE_DARK)
 	k.box(n, Vector3(0, 0.12, 0), Vector3(15.4, 0.24, 11.4), Kit.PAVING)
 	# Balustrade côté vide (avant) et sur les côtés.
@@ -842,6 +854,7 @@ func _viewpoint() -> void:
 	k.box(n, Vector3(5.6, 1.4, -3.6), Vector3(1.4, 2.4, 0.4), Kit.STONE_DARK)   # stèle
 	# Escalier d'accès depuis le sentier (arrière de la terrasse).
 	k.stairs(Vector3(2.5, -1.4, -5.8), 0.0, 3.0, 2.0, 1.6, n)
+	world.reserve_node(n)
 	_manual.append(["geant", Vector3(vp.x, 0, vp.y) + Vector3(d.x, 0, d.y) * -6.0 + Vector3(e.x, 0, e.y) * -26.0, 1.0, 1.1])
 	var g: Vector3 = _manual[_manual.size() - 1][1]
 	_manual[_manual.size() - 1][1] = Vector3(g.x, world.height_at(g.x, g.z) - 0.6, g.z)

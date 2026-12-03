@@ -56,6 +56,54 @@ func node(parent: Node3D, pos: Vector3, rot_y := 0.0) -> Node3D:
 	(parent if parent else root).add_child(n)
 	return n
 
+## Emprise réelle d'une construction posée : rectangle orienté (repère du nœud) qui
+## englobe tous ses maillages, avant-toits compris ; les maillages plats (< 10 cm :
+## dallages, tapis, plans d'eau) sont ignorés. Renvoie [centre, axe x, axe z, demi-x,
+## demi-z, rayon] (format des listes d'emprises de city.gd / world.gd), ou [] si vide.
+## max_bottom : ne garder que les pièces qui descendent sous cette hauteur (emprise AU
+## SOL : socle, marches, murs, colonnes ; sans les avant-toits ni les auvents).
+static func footprint(b: Node3D, max_bottom := INF) -> Array:
+	var gt: Transform3D = b.global_transform
+	var inv := gt.affine_inverse()
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	var stack: Array = [b]
+	while not stack.is_empty():
+		var n = stack.pop_back()
+		for c in n.get_children():
+			stack.push_back(c)
+		if not (n is MeshInstance3D) or n.mesh == null:
+			continue
+		var ab: AABB = n.get_aabb()
+		if ab.size.y < 0.1:
+			continue
+		var xf: Transform3D = inv * n.global_transform
+		if max_bottom < INF:
+			var bottom := INF
+			for e in 8:
+				bottom = minf(bottom, (n.global_transform * ab.get_endpoint(e)).y)
+			if bottom > max_bottom:
+				continue
+		for e in 8:
+			var q := xf * ab.get_endpoint(e)
+			lo = Vector2(minf(lo.x, q.x), minf(lo.y, q.z))
+			hi = Vector2(maxf(hi.x, q.x), maxf(hi.y, q.z))
+	if lo.x == INF:
+		return []
+	var cl := (lo + hi) * 0.5
+	var cw: Vector3 = gt * Vector3(cl.x, 0, cl.y)
+	var half := (hi - lo) * 0.5
+	return [Vector2(cw.x, cw.z), Vector2(gt.basis.x.x, gt.basis.x.z).normalized(),
+		Vector2(gt.basis.z.x, gt.basis.z.z).normalized(), half.x, half.y, half.length()]
+
+## Recensement des constructions (contrôle de placement, voir
+## tests/scenarios/buildings_overlap_check.gd) : type de la construction + groupe.
+## N'influe ni sur la forme ni sur la position.
+func tag(n: Node3D, kind: String) -> Node3D:
+	n.set_meta("bati", kind)
+	n.add_to_group("batiments")
+	return n
+
 func box(parent: Node3D, pos: Vector3, size: Vector3, color: Color, solid := true, unshaded := false) -> Node3D:
 	var bm := BoxMesh.new()
 	bm.size = size
@@ -160,7 +208,7 @@ func roof(parent: Node3D, pos: Vector3, sx: float, sz: float, height: float, col
 ## Hall à colonnade. `tiers` > 1 empile des étages qui rétrécissent (pagode).
 ## Façade principale vers +Z local.
 func hall(pos: Vector3, rot_y: float, w: float, d: float, h: float, roof_color: Color, tiers := 1, parent: Node3D = null) -> Node3D:
-	var n := node(parent, pos, rot_y)
+	var n := tag(node(parent, pos, rot_y), "hall")
 	box(n, Vector3(0, 0.4, 0), Vector3(w + 2.4, 0.8, d + 2.4), STONE)            # socle
 	box(n, Vector3(0, 0.8, d * 0.5 + 1.6), Vector3(3.0, 0.4, 1.2), STONE, false)  # marche
 	var y := 0.8
@@ -194,11 +242,11 @@ func hall(pos: Vector3, rot_y: float, w: float, d: float, h: float, roof_color: 
 	return n
 
 func pagoda(pos: Vector3, base: float, tiers: int, roof_color: Color, parent: Node3D = null) -> Node3D:
-	return hall(pos, 0.0, base, base, 4.2, roof_color, tiers, parent)
+	return tag(hall(pos, 0.0, base, base, 4.2, roof_color, tiers, parent), "pagode")
 
 ## Pavillon ouvert (colonnes + toit) : kiosques, portiques de jardin.
 func pavilion(pos: Vector3, rot_y: float, w: float, d: float, h: float, roof_color: Color, parent: Node3D = null) -> Node3D:
-	var n := node(parent, pos, rot_y)
+	var n := tag(node(parent, pos, rot_y), "kiosque")
 	box(n, Vector3(0, 0.25, 0), Vector3(w + 1.0, 0.5, d + 1.0), STONE)
 	for xs in [-1, 1]:
 		for zs in [-1, 1]:
@@ -209,7 +257,7 @@ func pavilion(pos: Vector3, rot_y: float, w: float, d: float, h: float, roof_col
 
 ## Portique d'entrée (paifang).
 func gateway(pos: Vector3, rot_y: float, w: float, h: float, parent: Node3D = null) -> Node3D:
-	var n := node(parent, pos, rot_y)
+	var n := tag(node(parent, pos, rot_y), "portique")
 	for xs in [-1, 1]:
 		box(n, Vector3(xs * w * 0.5, 0.4, 0), Vector3(1.2, 0.8, 1.2), STONE)
 		cylinder(n, Vector3(xs * w * 0.5, h * 0.5, 0), 0.35, 0.4, h, LACQUER, 8, true)
@@ -221,7 +269,7 @@ func gateway(pos: Vector3, rot_y: float, w: float, h: float, parent: Node3D = nu
 ## Escalier monumental : marches visibles + rampe de collision invisible
 ## (le CharacterBody3D ne gravit pas les marches seul). Monte vers -Z local.
 func stairs(pos: Vector3, rot_y: float, width: float, run: float, rise: float, parent: Node3D = null) -> Node3D:
-	var n := node(parent, pos, rot_y)
+	var n := tag(node(parent, pos, rot_y), "escalier")
 	var steps := int(ceil(rise / 0.32))
 	var depth := run / steps
 	for i in steps:
@@ -257,7 +305,7 @@ func rampart(a: Vector3, b: Vector3, h := 9.0, thick := 4.0, parent: Node3D = nu
 	var len := a.distance_to(b)
 	var mid := (a + b) * 0.5
 	var ang := atan2(b.x - a.x, b.z - a.z)
-	var n := node(parent, mid, ang)
+	var n := tag(node(parent, mid, ang), "muraille")
 	box(n, Vector3(0, h * 0.5, 0), Vector3(thick, h, len), STONE_DARK)
 	box(n, Vector3(0, h + 0.05, 0), Vector3(thick + 0.4, 0.3, len), STONE, false)
 	var merlons := int(len / 2.0)
@@ -267,7 +315,7 @@ func rampart(a: Vector3, b: Vector3, h := 9.0, thick := 4.0, parent: Node3D = nu
 			box(n, Vector3(xs * (thick * 0.5 - 0.2), h + 0.8, z), Vector3(0.4, 1.2, 1.1), STONE, false)
 
 func tower(pos: Vector3, size: float, h: float, parent: Node3D = null) -> Node3D:
-	var n := node(parent, pos)
+	var n := tag(node(parent, pos), "tour")
 	box(n, Vector3(0, h * 0.5, 0), Vector3(size, h, size), STONE_DARK)
 	box(n, Vector3(0, h + 0.3, 0), Vector3(size + 1.0, 0.6, size + 1.0), STONE, false)
 	pavilion(Vector3(0, h + 0.6, 0), 0.0, size - 1.5, size - 1.5, 3.2, ROOF_RED, n)
@@ -328,7 +376,7 @@ const CLOTH := [Color(0.70, 0.22, 0.16), Color(0.86, 0.66, 0.30), Color(0.22, 0.
 
 ## Fontaine monumentale : bassin, vasque haute, gardiens aux quatre coins.
 func fountain(pos: Vector3, r: float) -> Node3D:
-	var n := node(null, pos)
+	var n := tag(node(null, pos), "fontaine")
 	cylinder(n, Vector3(0, 0.03, 0), r + 9.0, r + 9.0, 0.06, PAVING.darkened(0.12), 32)   # dallage circulaire
 	cylinder(n, Vector3(0, 0.05, 0), r + 2.5, r + 2.5, 0.06, STONE.lightened(0.05), 32)
 	cylinder(n, Vector3(0, 0.45, 0), r, r + 0.3, 0.9, STONE, 24, true)                     # bassin
@@ -353,7 +401,7 @@ func fountain(pos: Vector3, r: float) -> Node3D:
 
 ## Étal de marché : poteaux, auvent en toile incliné, comptoir, marchandises.
 func stall(pos: Vector3, rot_y: float, cloth: Color, parent: Node3D = null) -> Node3D:
-	var n := node(parent, pos, rot_y)
+	var n := tag(node(parent, pos, rot_y), "etal")
 	for xs in [-1, 1]:
 		for zs in [-1, 1]:
 			cylinder(n, Vector3(xs * 1.6, 1.3 + (0.3 if zs < 0 else 0.0), zs * 1.1), 0.07, 0.08, 2.6 + (0.6 if zs < 0 else 0.0), WOOD, 6)
@@ -367,7 +415,7 @@ func stall(pos: Vector3, rot_y: float, cloth: Color, parent: Node3D = null) -> N
 
 ## Résidence à cour carrée (siheyuan) : enceinte, portail, hall principal, ailes.
 func compound(pos: Vector3, rot_y: float, w: float, d: float, roof_color: Color, parent: Node3D = null) -> Node3D:
-	var n := node(parent, pos, rot_y)
+	var n := tag(node(parent, pos, rot_y), "residence")
 	var hw := w * 0.5
 	var hd := d * 0.5
 	wall_line(Vector3(-hw, 0, -hd), Vector3(hw, 0, -hd), 3.0, n)
@@ -387,14 +435,14 @@ func wall_line(a: Vector3, b: Vector3, h := 3.0, parent: Node3D = null) -> void:
 	var len := a.distance_to(b)
 	if len < 0.3:
 		return
-	var n := node(parent, (a + b) * 0.5, atan2(b.x - a.x, b.z - a.z))
+	var n := tag(node(parent, (a + b) * 0.5, atan2(b.x - a.x, b.z - a.z)), "mur")
 	box(n, Vector3(0, h * 0.5, 0), Vector3(0.7, h, len), PLASTER)
 	box(n, Vector3(0, h + 0.15, 0), Vector3(1.3, 0.3, len + 0.3), ROOF_TEAL, false)
 	box(n, Vector3(0, 0.3, 0), Vector3(0.8, 0.6, len), STONE_DARK, false)
 
 ## Bassin d'agrément : margelle solide (on ne peut pas y entrer), eau, nénuphars.
 func pond(center: Vector3, size: Vector2, parent: Node3D = null) -> Node3D:
-	var n := node(parent, center)
+	var n := tag(node(parent, center), "bassin")
 	var hx := size.x * 0.5
 	var hz := size.y * 0.5
 	box(n, Vector3(0, 0.05, 0), Vector3(size.x, 0.1, size.y), Color(0.15, 0.25, 0.25), false)
@@ -527,7 +575,7 @@ static func smooth(ctrl: Array, spacing := 3.0) -> PackedVector2Array:
 
 ## Poste de garde : abri ouvert, comptoir, brasero, râtelier, bannière.
 func guard_post(pos: Vector3, rot_y: float, parent: Node3D = null) -> Node3D:
-	var n := node(parent, pos, rot_y)
+	var n := tag(node(parent, pos, rot_y), "poste_garde")
 	box(n, Vector3(0, 0.12, 0), Vector3(3.6, 0.25, 3.2), STONE)
 	for xs in [-1, 1]:
 		for zs in [-1, 1]:
@@ -557,7 +605,7 @@ func _lamp(parent: Node3D, pos: Vector3, energy := 1.2, rng := 9.0) -> void:
 ## Escalier intérieur le long du mur du fond. Façade/porte vers +Z local.
 ## Repères locaux renvoyés en méta : "door", "stairs_bottom", "stairs_top", "rooms".
 func inn(pos: Vector3, rot_y: float, parent: Node3D = null) -> Node3D:
-	var n := node(parent, pos, rot_y)
+	var n := tag(node(parent, pos, rot_y), "auberge")
 	var G := 0.3          # sol du rez-de-chaussée
 	var U := 4.6          # sol de l'étage
 	var TOP := 8.3        # haut des murs
@@ -633,7 +681,7 @@ func inn(pos: Vector3, rot_y: float, parent: Node3D = null) -> Node3D:
 ## et bloc PRISON visitable (couloir + 3 cellules à barreaux, une ouverte).
 ## Portail vers +Z local. Repères en méta : "gate", "prison_door", "open_cell".
 func barracks(pos: Vector3, rot_y: float, parent: Node3D = null) -> Node3D:
-	var n := node(parent, pos, rot_y)
+	var n := tag(node(parent, pos, rot_y), "caserne")
 	var hw := 15.0
 	var hd := 11.0
 	wall_line(Vector3(-hw, 0, -hd), Vector3(hw, 0, -hd), 4.0, n)
@@ -693,7 +741,7 @@ const ROOF_SLATE := Color(0.24, 0.28, 0.34)   # tuiles gris-bleu (planches de r�
 ## "forge", "alchimiste", "soigneur", "commerce", "taverne".
 ## Porte vers +Z local. Méta : "door" (devant la porte), "inside" (centre), "counter".
 func shop(pos: Vector3, rot_y: float, kind: String, parent: Node3D = null) -> Node3D:
-	var n := node(parent, pos, rot_y)
+	var n := tag(node(parent, pos, rot_y), "boutique")
 	var G := 0.3
 	var H := 4.4
 	var hw := 6.0
@@ -817,7 +865,7 @@ func smoke(parent: Node3D, pos: Vector3) -> void:
 
 ## Forge d'artisan (non visitable) : atelier ouvert, cheminée qui fume.
 func workshop(pos: Vector3, rot_y: float, parent: Node3D = null) -> Node3D:
-	var n := hall(pos, rot_y, 9, 6, 4.0, ROOF_SLATE, 1, parent)
+	var n := tag(hall(pos, rot_y, 9, 6, 4.0, ROOF_SLATE, 1, parent), "atelier")
 	box(n, Vector3(3.2, 6.0, -1.5), Vector3(1.2, 8.0, 1.2), STONE_DARK, false)
 	smoke(n, Vector3(3.2, 10.2, -1.5))
 	box(n, Vector3(-2.0, 0.9, 4.6), Vector3(1.6, 0.8, 1.0), STONE_DARK)
@@ -829,7 +877,7 @@ func workshop(pos: Vector3, rot_y: float, parent: Node3D = null) -> Node3D:
 ## Pont rouge en dos d'âne au-dessus du canal. `dir` = sens de la rue.
 ## Renvoie [centre, dir, demi-portée totale, hauteur du tablier, largeur].
 func canal_bridge(c: Vector2, dir: Vector2, width: float, span: float) -> Array:
-	var n := node(null, Vector3(c.x, 0, c.y), atan2(dir.x, dir.y))
+	var n := tag(node(null, Vector3(c.x, 0, c.y), atan2(dir.x, dir.y)), "pont")
 	var deck_y := 1.4
 	var ramp := 6.0
 	box(n, Vector3(0, deck_y - 0.2, 0), Vector3(width, 0.4, span), STONE)
@@ -872,7 +920,7 @@ func tree_willow(pos: Vector3, s: float, parent: Node3D = null) -> void:
 
 ## Moulin à eau : maison + roue à aubes (renvoyée pour l'animer).
 func watermill(pos: Vector3, rot_y: float) -> Node3D:
-	var n := hall(pos, rot_y, 8, 7, 4.5, ROOF_SLATE, 1)
+	var n := tag(hall(pos, rot_y, 8, 7, 4.5, ROOF_SLATE, 1), "moulin")
 	var wheel := node(n, Vector3(6.2, 0.6, 0))
 	var rim := CylinderMesh.new()
 	rim.top_radius = 3.2
@@ -914,7 +962,7 @@ func dragon_ridge(parent: Node3D, center: Vector3, length: float) -> void:
 
 ## Porte fortifiée : deux massifs de pierre, passage voûté, pavillon au-dessus.
 func gatehouse(pos: Vector3, rot_y: float, w: float, h: float, parent: Node3D = null) -> Node3D:
-	var n := node(parent, pos, rot_y)
+	var n := tag(node(parent, pos, rot_y), "porte")
 	var side := (w - 6.0) * 0.5
 	for xs in [-1, 1]:
 		box(n, Vector3(xs * (3.0 + side * 0.5), h * 0.5, 0), Vector3(side, h, 7.0), STONE_DARK)
@@ -964,7 +1012,7 @@ func roof_octagon(parent: Node3D, pos: Vector3, radius: float, height: float, co
 ## Pavillon de thé : socle octogonal en pierre, 8 colonnes, garde-corps ouvragé,
 ## double toit octogonal et épi doré. Entrée vers +Z local.
 func tea_pavilion(pos: Vector3, rot_y: float, r := 4.5, parent: Node3D = null) -> Node3D:
-	var n := node(parent, pos, rot_y)
+	var n := tag(node(parent, pos, rot_y), "pavillon_the")
 	var base_h := 1.0
 	cylinder(n, Vector3(0, base_h * 0.5, 0), r + 0.9, r + 1.1, base_h, STONE, 8, true)
 	box(n, Vector3(0, 0.25, r + 1.6), Vector3(2.4, 0.5, 1.2), STONE)            # marche
@@ -1008,7 +1056,7 @@ func tea_pavilion(pos: Vector3, rot_y: float, r := 4.5, parent: Node3D = null) -
 ##           tout autour (guérites d'angle) pour surveiller le domaine.
 ## Méta : points de passage pour les tests et les quêtes.
 func long_palace(pos: Vector3, rot_y: float, parent: Node3D = null) -> Node3D:
-	var n := node(parent, pos, rot_y)
+	var n := tag(node(parent, pos, rot_y), "palais")
 	var H0 := 7.0           # hauteur du rez-de-chaussée
 	var F1 := 7.3           # sol du 1er étage
 	var H1 := 5.0

@@ -82,7 +82,9 @@ const STREETS := [
 	[[Vector2(-20, 60), Vector2(-50, 90), Vector2(-90, 130), Vector2(-130, 170), Vector2(-158, 196)], 6.0],  # 7 sud-ouest
 	[[Vector2(-196, 168), Vector2(-120, 188), Vector2(-40, 198), Vector2(0, 200), Vector2(40, 198), Vector2(120, 188), Vector2(196, 168)], 6.0],  # 8 rue des remparts
 	[[Vector2(0, 118), Vector2(50, 124), Vector2(110, 110), Vector2(170, 100), Vector2(230, 106)], 5.0],   # 9
-	[[Vector2(0, 118), Vector2(-50, 124), Vector2(-110, 110), Vector2(-170, 100), Vector2(-230, 106)], 5.0],  # 10
+	# 10 : s'arrête sur la rue sud-ouest (7) AVANT le canal : elle le franchissait 11 m à
+	# côté du pont de la rue 7 et les deux ponts s'imbriquaient. Suite à l'ouest : rue 21.
+	[[Vector2(0, 118), Vector2(-50, 124), Vector2(-77.6, 117.6)], 5.0],  # 10
 	[[Vector2(66, 36), Vector2(66, 80), Vector2(60, 122)], 4.0],
 	[[Vector2(-66, 44), Vector2(-64, 80), Vector2(-58, 122)], 4.0],
 	[[Vector2(140, -16), Vector2(150, 10), Vector2(170, 40)], 4.0],
@@ -93,6 +95,8 @@ const STREETS := [
 	[[Vector2(-110, 110), Vector2(-118, 150), Vector2(-120, 188)], 4.0],
 	[[Vector2(90, -18), Vector2(94, 10), Vector2(98, 40)], 4.0],
 	[[Vector2(-90, -18), Vector2(-94, 10), Vector2(-96, 40)], 4.0],
+	# 21 : suite de la rue 10 à l'ouest du canal ; part de la rue 7 juste après son pont.
+	[[Vector2(-100, 140), Vector2(-110, 110), Vector2(-170, 100), Vector2(-230, 106)], 5.0],
 ]
 
 ## Allées de la partie haute (y = 10).

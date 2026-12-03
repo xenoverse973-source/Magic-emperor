@@ -36,6 +36,13 @@ const CHARACTERS := {
 			{"accent": [0.11, 1.05, 1.35], "tenue": [-1.0, 0.15, 0.85]}, # garde du palais : ocre doré, tenue anthracite
 		],
 	},
+	# Corps de référence masculin (P2) : MPFB 2 / MakeHuman (CC0), squelette commun,
+	# poids MPFB, zones d'équipement par matériau. Voir assets/characters/corps_reference/LISEZMOI.md.
+	"corps_homme": {
+		"nom": "Corps de référence (homme)",
+		"modele": "res://assets/characters/corps_reference/homme.glb",
+		"taille": 1.78,
+	},
 }
 
 static func get_def(id: String) -> Dictionary:

@@ -1,0 +1,301 @@
+{
+ "taille_m": 1.780538497492671,
+ "tete_m": 0.23935723304748535,
+ "taille_en_tetes": 7.438833056444279,
+ "entre_articulations_epaules_m": 0.4044737866469828,
+ "largeur_hanches_m": 0.3482045382261276,
+ "largeur_taille_m": 0.26143962144851685,
+ "entrejambe_m": 0.7869604229927063,
+ "hauteur_hanche_m": 0.9478817582130432,
+ "hauteur_genou_m": 0.48936888575553894,
+ "hauteur_cheville_m": 0.06560271978378296,
+ "cuisse_m": 0.4585128797356977,
+ "jambe_m": 0.4237661711946445,
+ "bras_m": 0.31312716254898126,
+ "avant_bras_m": 0.26482873665898793,
+ "main_m": 0.1971888542175293,
+ "envergure_m": 1.9547632932662964,
+ "epaule_hauteur_m": 1.457885503768921,
+ "coude_bras_baisses_m": 1.1447583412199396,
+ "poignet_bras_baisses_m": 0.8799296045609517,
+ "vertebre_spine_m": 1.1461290121078491,
+ "macros": {
+  "gender": 1.0,
+  "age": 0.5,
+  "muscle": 0.66,
+  "weight": 0.4,
+  "height": 0.612,
+  "proportions": 0.7,
+  "asian": 1.0,
+  "african": 0.0,
+  "caucasian": 0.0
+ },
+ "details": {
+  "torso/torso-vshape-incr": 0.1,
+  "torso/torso-scale-depth-decr": 0.15,
+  "arms/measure-upperarm-length-incr": 0.7,
+  "hands/l-hand-scale-decr": 0.35,
+  "hands/r-hand-scale-decr": 0.35,
+  "hands/l-hand-fingers-distance-incr": 0.4,
+  "hands/r-hand-fingers-distance-incr": 0.4
+ },
+ "variantes": {
+  "plus_mince": {
+   "weight": 0.15,
+   "muscle": 0.55
+  },
+  "plus_muscle": {
+   "muscle": 1.0
+  },
+  "plus_lourd": {
+   "weight": 0.85
+  }
+ },
+ "articulations": {
+  "Hips": [
+   0.0,
+   0.0036,
+   0.9535
+  ],
+  "Neck": [
+   0.0,
+   -0.0057,
+   1.5156
+  ],
+  "Head": [
+   0.0,
+   -0.0472,
+   1.6129
+  ],
+  "LeftShoulder": [
+   0.0226,
+   -0.015,
+   1.4412
+  ],
+  "LeftUpperArm": [
+   0.2022,
+   -0.0076,
+   1.4579
+  ],
+  "LeftLowerArm": [
+   0.5154,
+   -0.0076,
+   1.4579
+  ],
+  "LeftHand": [
+   0.7802,
+   -0.0076,
+   1.4579
+  ],
+  "LeftUpperLeg": [
+   0.1081,
+   0.0143,
+   0.9479
+  ],
+  "LeftLowerLeg": [
+   0.1081,
+   0.0143,
+   0.4894
+  ],
+  "LeftFoot": [
+   0.1081,
+   0.0143,
+   0.0656
+  ],
+  "LeftToes": [
+   0.1111,
+   -0.1131,
+   0.0051
+  ],
+  "LeftThumbMetacarpal": [
+   0.8221,
+   -0.0296,
+   1.4575
+  ],
+  "LeftThumbProximal": [
+   0.8486,
+   -0.0483,
+   1.4575
+  ],
+  "LeftThumbDistal": [
+   0.8795,
+   -0.0702,
+   1.4575
+  ],
+  "LeftIndexProximal": [
+   0.891,
+   -0.0248,
+   1.461
+  ],
+  "LeftIndexIntermediate": [
+   0.9179,
+   -0.0248,
+   1.461
+  ],
+  "LeftIndexDistal": [
+   0.942,
+   -0.0248,
+   1.461
+  ],
+  "LeftMiddleProximal": [
+   0.8868,
+   0.003,
+   1.4644
+  ],
+  "LeftMiddleIntermediate": [
+   0.9219,
+   0.003,
+   1.4644
+  ],
+  "LeftMiddleDistal": [
+   0.9508,
+   0.003,
+   1.4644
+  ],
+  "LeftRingProximal": [
+   0.8785,
+   0.0232,
+   1.4636
+  ],
+  "LeftRingIntermediate": [
+   0.9096,
+   0.0232,
+   1.4636
+  ],
+  "LeftRingDistal": [
+   0.9355,
+   0.0232,
+   1.4636
+  ],
+  "LeftLittleProximal": [
+   0.8666,
+   0.0414,
+   1.4574
+  ],
+  "LeftLittleIntermediate": [
+   0.8891,
+   0.0414,
+   1.4574
+  ],
+  "LeftLittleDistal": [
+   0.9053,
+   0.0414,
+   1.4574
+  ],
+  "RightShoulder": [
+   -0.0226,
+   -0.015,
+   1.4412
+  ],
+  "RightUpperArm": [
+   -0.2022,
+   -0.0076,
+   1.4579
+  ],
+  "RightLowerArm": [
+   -0.5154,
+   -0.0076,
+   1.4579
+  ],
+  "RightHand": [
+   -0.7802,
+   -0.0076,
+   1.4579
+  ],
+  "RightUpperLeg": [
+   -0.1081,
+   0.0143,
+   0.9479
+  ],
+  "RightLowerLeg": [
+   -0.1081,
+   0.0143,
+   0.4894
+  ],
+  "RightFoot": [
+   -0.1081,
+   0.0143,
+   0.0656
+  ],
+  "RightToes": [
+   -0.1111,
+   -0.1131,
+   0.0051
+  ],
+  "RightThumbMetacarpal": [
+   -0.8221,
+   -0.0296,
+   1.4575
+  ],
+  "RightThumbProximal": [
+   -0.8486,
+   -0.0483,
+   1.4575
+  ],
+  "RightThumbDistal": [
+   -0.8795,
+   -0.0702,
+   1.4575
+  ],
+  "RightIndexProximal": [
+   -0.891,
+   -0.0248,
+   1.461
+  ],
+  "RightIndexIntermediate": [
+   -0.9179,
+   -0.0248,
+   1.461
+  ],
+  "RightIndexDistal": [
+   -0.942,
+   -0.0248,
+   1.461
+  ],
+  "RightMiddleProximal": [
+   -0.8868,
+   0.003,
+   1.4644
+  ],
+  "RightMiddleIntermediate": [
+   -0.9219,
+   0.003,
+   1.4644
+  ],
+  "RightMiddleDistal": [
+   -0.9508,
+   0.003,
+   1.4644
+  ],
+  "RightRingProximal": [
+   -0.8785,
+   0.0232,
+   1.4636
+  ],
+  "RightRingIntermediate": [
+   -0.9096,
+   0.0232,
+   1.4636
+  ],
+  "RightRingDistal": [
+   -0.9355,
+   0.0232,
+   1.4636
+  ],
+  "RightLittleProximal": [
+   -0.8666,
+   0.0414,
+   1.4574
+  ],
+  "RightLittleIntermediate": [
+   -0.8891,
+   0.0414,
+   1.4574
+  ],
+  "RightLittleDistal": [
+   -0.9053,
+   0.0414,
+   1.4574
+  ]
+ }
+}

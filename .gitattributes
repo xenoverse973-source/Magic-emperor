@@ -14,3 +14,4 @@ assets/characters/**/*.png !filter !diff !merge binary
 assets/characters/**/*.jpg !filter !diff !merge binary
 docs/**/*.png !filter !diff !merge binary
 docs/**/*.jpg !filter !diff !merge binary
+tools/personnages/**/*.png !filter !diff !merge binary

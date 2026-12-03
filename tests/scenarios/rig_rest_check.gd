@@ -6,7 +6,8 @@ const Retarget := preload("res://scripts/characters/retarget.gd")
 func run(t) -> void:
 	var rig := Rig.build()
 	var rr := Retarget._rest_globals(rig)
-	for path in ["res://assets/characters/zhuo_fan/zhuo_fan.glb", "res://assets/characters/garde/garde.glb"]:
+	for path in ["res://assets/characters/zhuo_fan/zhuo_fan.glb", "res://assets/characters/garde/garde.glb",
+			"res://assets/characters/corps_reference/homme.glb"]:
 		var sc: Node = load(path).instantiate()
 		var sk: Skeleton3D = sc.find_children("*", "Skeleton3D", true, false)[0]
 		var mr := Retarget._rest_globals(sk)

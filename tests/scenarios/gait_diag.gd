@@ -36,6 +36,10 @@ func run(t) -> void:
 		var lr: Vector3 = P.call("LeftUpperLeg") - P.call("RightUpperLeg")
 		pelv.append(rad_to_deg(atan2(lr.z, lr.x)))
 		rf.append(P.call("LeftFoot"))
+	var ser := ""
+	for i in range(0, N, 4):
+		ser += " %d%%:h%.0f/g%.0f/c%.0f" % [100 * i / N, hip[i], knee[i], ank[i]]
+	t.log_line("série (hanche/genou/cheville) :" + ser)
 	var mm := func(a): return "%.0f à %.0f" % [a.min(), a.max()]
 	t.log_line("%s : cycle %.2f s -> cadence %.0f pas/min" % [nm, L, 120.0 / L])
 	t.log_line("hanche (flexion+ / extension-) : %s°   | humain : +25..30 à -10..-15" % mm.call(hip))

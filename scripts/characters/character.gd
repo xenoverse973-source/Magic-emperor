@@ -16,6 +16,7 @@ extends Node3D
 const Rig := preload("res://scripts/characters/rig.gd")
 const Registry := preload("res://scripts/characters/registry.gd")
 const NpcLook := preload("res://scripts/characters/npc_look.gd")
+const Gait := preload("res://scripts/characters/gait.gd")
 const Poses := preload("res://scripts/characters/poses.gd")
 const AnimNames := preload("res://scripts/characters/anim_names.gd")
 const Weather := preload("res://scripts/world/weather.gd")
@@ -250,17 +251,20 @@ func _build_animations() -> void:
 	var hips_rest := skeleton.get_bone_rest(skeleton.find_bone("Hips")).origin
 	var lengths := ANIMS.duplicate()
 	lengths.merge(Poses.LENGTHS)
+	var gd := Gait.measure(skeleton)
+	for g in Gait.STYLES:
+		lengths[g] = Gait.cycle(g)
 	for name in lengths:
 		var a := Animation.new()
 		a.length = lengths[name]
 		a.loop_mode = Animation.LOOP_LINEAR if AnimNames.loops(name) else Animation.LOOP_NONE
-		var frames := maxi(16, int(a.length * 12.0))
+		var frames := maxi(16, int(a.length * (30.0 if Gait.has(name) else 12.0)))
 		var tracks := {}
 		var pos_track := a.add_track(Animation.TYPE_POSITION_3D)
 		a.track_set_path(pos_track, "%s:Hips" % skel_path)
 		for f in frames + 1:
 			var t := float(f) / frames
-			var raw := _complete_pose(_pose(name, t))
+			var raw := _complete_pose(Gait.pose(name, t, gd) if Gait.has(name) else _pose(name, t))
 			var pose := _to_local(raw)
 			for bone in pose:
 				if not tracks.has(bone):
@@ -268,7 +272,7 @@ func _build_animations() -> void:
 					a.track_set_path(tr, "%s:%s" % [skel_path, bone])
 					tracks[bone] = tr
 				a.rotation_track_insert_key(tracks[bone], t * a.length, pose[bone])
-			a.position_track_insert_key(pos_track, t * a.length, hips_rest + Vector3(0, raw["_hips_y"], 0))
+			a.position_track_insert_key(pos_track, t * a.length, hips_rest + raw.get("_hips_off", Vector3(0, raw.get("_hips_y", 0.0), 0)))
 		lib.add_animation(name, a)
 	_load_mocap(lib, skel_path)
 	anim.add_animation_library("", lib)
@@ -298,6 +302,8 @@ func _load_mocap(lib: AnimationLibrary, skel_path: String) -> void:
 			if skeleton.find_bone(path.get_slice(":", 1)) < 0:
 				a.track_set_enabled(tr, false)
 		var nm := f.get_basename()
+		if nm in Gait.REPLACES:
+			continue
 		if lib.has_animation(nm):
 			lib.remove_animation(nm)
 		lib.add_animation(nm, a)
@@ -369,6 +375,8 @@ var _air_min_vy := 0.0
 var _gait := "idle"
 
 func _gait_speed(name: String) -> float:
+	if Gait.has(name):
+		return Gait.speed(name)
 	if name in mocap:
 		return GAIT_SPEED.get(name, 4.0)
 	return PROC_GAIT_SPEED.get(name, GAIT_SPEED.get(name, 4.0))

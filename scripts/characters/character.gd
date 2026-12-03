@@ -366,7 +366,9 @@ func _on_animation_finished(name: String) -> void:
 
 ## Vitesse (m/s) à laquelle chaque allure est jouée à vitesse normale. Les clips
 ## importés sont « sur place » : ces valeurs règlent le glissement des pieds.
-const GAIT_SPEED := {"walk": 1.6, "walk_back": 1.4, "strafe_left": 2.0, "strafe_right": 2.0,
+## walk : vitesse réelle du clip de capture (bassin : 1,497 m en 1,225 s), sortie de
+## tools/anim/bvh_vers_glb.py ; toute autre valeur ferait glisser les pieds.
+const GAIT_SPEED := {"walk": 1.2221, "walk_back": 1.4, "strafe_left": 2.0, "strafe_right": 2.0,
 	"crouch_walk": 1.2, "run": 4.8, "sprint": 8.0, "injured_walk": 1.2}
 const PROC_GAIT_SPEED := {"walk": 4.5, "run": 9.0, "strafe_left": 3.0, "strafe_right": 3.0}
 
@@ -375,7 +377,8 @@ var _air_min_vy := 0.0
 var _gait := "idle"
 
 func _gait_speed(name: String) -> float:
-	if Gait.has(name):
+	# La démarche procédurale ne prend la main que pour les noms qu'elle remplace.
+	if name in Gait.REPLACES and Gait.has(name):
 		return Gait.speed(name)
 	if name in mocap:
 		return GAIT_SPEED.get(name, 4.0)

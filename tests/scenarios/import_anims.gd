@@ -1,6 +1,7 @@
 extends RefCounted
 ## Recible les clips bruts de tools/anim/clips/*.glb sur le squelette commun et
 ## les enregistre dans assets/animations/<nom>.res.
+## CLIPS="walk,run" : ne régénère que ces clips (les autres .res restent intacts).
 
 const Retarget := preload("res://scripts/characters/retarget.gd")
 const Rig := preload("res://scripts/characters/rig.gd")
@@ -11,10 +12,13 @@ func run(t) -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://assets/animations"))
 	var target := Rig.build()
 	var n := 0
+	var only := Array(OS.get_environment("CLIPS").split(",", false))
 	for f in dir.get_files():
 		if not f.ends_with(".glb"):
 			continue
 		var name := f.get_basename()
+		if not only.is_empty() and not name in only:
+			continue
 		var root := Retarget.load_glb("res://tools/anim/clips/" + f)
 		t.check(root != null, "lecture de %s" % f)
 		if root == null:

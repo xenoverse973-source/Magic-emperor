@@ -299,7 +299,9 @@ static func convert(src_root: Node, clip: String, target: Skeleton3D, skel_path:
 		var first: Vector3 = hips_offsets[0]
 		var last: Vector3 = hips_offsets[-1]
 		for k in hips_offsets.size():
-			var u := float(k) / (hips_offsets.size() - 1)
+			# fraction du TEMPS écoulé (la dernière image est raccourcie si la durée n'est
+			# pas un multiple de 1/fps : un pas d'index uniforme ferait glisser les pieds)
+			var u: float = poses[k][0] / a_src.length if a_src.length > 0.0 else float(k) / (hips_offsets.size() - 1)
 			var drift := first.lerp(last, u)
 			hips_offsets[k] = Vector3(hips_offsets[k].x - drift.x, hips_offsets[k].y, hips_offsets[k].z - drift.z)
 	if clip_name != "":

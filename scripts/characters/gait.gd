@@ -15,8 +15,9 @@ const X := Vector3(1, 0, 0)
 const Y := Vector3(0, 1, 0)
 const Z := Vector3(0, 0, 1)
 
-## Démarches remplaçant les clips importés du même nom.
-const REPLACES := ["walk"]
+## Démarches remplaçant les clips importés du même nom. La marche n'y est plus :
+## le clip de capture de mouvement (CMU 104_19, tools/anim/sources_mocap) la remplace.
+const REPLACES := []
 
 ## Réglages par démarche.
 const STYLES := {
